@@ -6,7 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.provider.Settings
-import com.facebook.react.ReactApplicationContext
+import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.pocketpal.assistant.accessibility.AssistantAccessibilityService
