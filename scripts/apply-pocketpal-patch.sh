@@ -47,6 +47,17 @@ if "'@react-native-firebase/app-check'" not in s:
         raise SystemExit('Não encontrei o bloco de dependências no react-native.config.js')
     s = s.replace(old, new, 1)
 p.write_text(s)
+# Replace Firebase App Check with local no-op functions.
+# Benchmark and feedback requests requiring App Check are disabled.
+p = root / 'src/utils/fb.ts'
+p.write_text("""export const initializeAppCheck = async (): Promise<void> => {
+  return;
+};
+
+export const getAppCheckToken = async (): Promise<string> => {
+  return '';
+};
+""")
 
 # Register the React Native package in the one native application entry point.
 main_files = list((root / 'android/app/src/main/java').rglob('MainApplication.kt'))
