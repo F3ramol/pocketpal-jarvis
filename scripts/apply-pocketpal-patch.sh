@@ -232,7 +232,7 @@ def remove_named_imports(source: str, module: str, names: set[str]) -> str:
         replacement = "import {\n" + ''.join(f"  {item},\n" for item in filtered) + f"}} from '{module}';"
     return source[:match.start()] + replacement + source[match.end():]
 
-s = remove_named_imports(s, '../../assets/icons', {'GlobeIcon'})
+
 s = remove_named_imports(s, '../../components', {'HFTokenSheet', 'SearchProviderKeySheet'})
 s = remove_named_imports(s, '../../store', {'hfStore', 'searchProviderStore', 'purchaseStore'})
 p.write_text(s)
