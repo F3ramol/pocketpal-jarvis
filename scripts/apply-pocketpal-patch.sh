@@ -107,6 +107,10 @@ p.write_text(s)
 # files remain untouched. The Jarvis build uses com.pocketpalai.jarvis.
 p = root / 'android/app/build.gradle'
 s = p.read_text()
+s = s.replace(
+    'apply plugin: "com.google.gms.google-services"',
+    'if (file("google-services.json").exists()) apply plugin: "com.google.gms.google-services"'
+)
 if 'applicationIdSuffix ".jarvis"' not in s:
     pattern = r'(prod\s*\{\s*dimension "distribution"\s*)'
     s, count = re.subn(pattern, r'\1applicationIdSuffix ".jarvis"\n            ', s, count=1)
