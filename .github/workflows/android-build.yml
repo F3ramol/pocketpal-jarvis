@@ -103,7 +103,7 @@ jobs:
 
       - name: Build Android APK
         working-directory: pocketpal-ai/android
-        run: ./gradlew assembleProdDebug --no-daemon
+        run: ./gradlew assembleProdDebug --no-daemon --build-cache --parallel
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
