@@ -29,6 +29,24 @@ python3 - "$TARGET" <<'PY'
 from pathlib import Path
 import re, sys
 root = Path(sys.argv[1])
+# Disable Firebase App Check native autolinking on Android.
+# The local Jarvis build does not use Firebase.
+p = root / 'react-native.config.js'
+s = p.read_text()
+old = """    '@invertase/react-native-apple-authentication': {
+      platforms: {android: null},
+    },"""
+new = """    '@invertase/react-native-apple-authentication': {
+      platforms: {android: null},
+    },
+    '@react-native-firebase/app-check': {
+      platforms: {android: null},
+    },"""
+if "'@react-native-firebase/app-check'" not in s:
+    if old not in s:
+        raise SystemExit('Não encontrei o bloco de dependências no react-native.config.js')
+    s = s.replace(old, new, 1)
+p.write_text(s)
 
 # Register the React Native package in the one native application entry point.
 main_files = list((root / 'android/app/src/main/java').rglob('MainApplication.kt'))
