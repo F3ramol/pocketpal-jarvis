@@ -74,7 +74,7 @@ jobs:
         run: |
           yes | sdkmanager --licenses || true
           sdkmanager \
-            "platforms;android-37" \
+            "platforms;android-37.0" \
             "build-tools;37.0.0" \
             "ndk;27.3.13750724" \
             "cmake;3.22.1"
