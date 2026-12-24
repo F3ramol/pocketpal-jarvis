@@ -1,0 +1,4 @@
+<!-- Merge this string into the existing res/values/strings.xml. -->
+<resources>
+    <string name="assistant_accessibility_description">Permite ao assistente ler elementos acessíveis da tela e executar ações solicitadas por você.</string>
+</resources>
