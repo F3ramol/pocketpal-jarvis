@@ -79,6 +79,20 @@ jobs:
             "ndk;27.3.13750724" \
             "cmake;3.22.1"
 
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache native C++ builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            pocketpal-ai/android/.cxx
+            pocketpal-ai/android/app/.cxx
+            pocketpal-ai/node_modules/llama.rn/android/.cxx
+          key: android-native-${{ runner.os }}-${{ hashFiles('pocketpal-ai/yarn.lock', 'pocketpal-ai/android/build.gradle', 'pocketpal-ai/android/app/build.gradle') }}
+          restore-keys: |
+            android-native-${{ runner.os }}-
+
       - name: Install JavaScript dependencies
         working-directory: pocketpal-ai
         run: yarn install --frozen-lockfile
