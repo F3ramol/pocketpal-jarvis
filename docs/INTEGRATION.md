@@ -9,7 +9,7 @@ Nenhum motor novo: LLM (`llama.rn`), reconhecimento (`whisper.rn`) e voz são os
 3. `JarvisSession.ts` abre o microfone na hora. Whisper, modelo e voz carregam em paralelo.
 4. `core/endpoint.ts` percebe o fim da fala comparando com o ruído do ambiente.
 5. `session/recognizer.ts` transcreve em português com uma janela do tamanho da fala, em vez dos 30 s fixos, e corrige nomes de apps.
-6. `core/commands.ts` resolve ordens simples. O resto vai para `session/agent.ts`.
+6. `core/commands.ts` resolve ordens simples e `recipes/` as tarefas prontas. O resto vai para `session/agent.ts`.
 7. O agente escreve um JSON por passo. Uma gramática do llama.cpp impede formato inválido, então não depende de function calling.
 8. `core/AndroidActions.ts` executa pela ponte Kotlin e devolve a tela nova ao modelo.
 9. `session/voice.ts` fala o texto conforme ele é escrito.
@@ -17,6 +17,8 @@ Nenhum motor novo: LLM (`llama.rn`), reconhecimento (`whisper.rn`) e voz são os
 | Pasta | Conteúdo |
 |---|---|
 | `src/assistant/core` | regras sem React Native: comandos, protocolo, nomes, segurança |
+| `src/assistant/core/notebook.ts` | bloco de notas do modelo: rascunho da tarefa e notas guardadas |
+| `src/assistant/recipes` | tarefas prontas (`receitas.json`), quem as executa, contatos e lista de tarefas |
 | `src/assistant/session` | microfone, reconhecimento, agente, voz e a sessão |
 | `src/assistant/settings` | cartão de configurações e o que fica salvo |
 | `android/.../overlay` | botão, island, serviço e tarefas |
@@ -46,7 +48,7 @@ Respostas que começam com `{` ficam temporariamente em buffer. Se não forem um
 - `TTSStore`, `ASRStore`: não descarregam em segundo plano enquanto o Jarvis precisa deles;
 - modo de voz do app: mesmo reconhecimento do botão, e a voz começa antes;
 - `whisper.rn`: passa a respeitar `audioCtx`, que declarava mas ignorava;
-- Gradle: versão `-jarvis.2` e só arm64.
+- Gradle: versão `-jarvis.3` e só arm64.
 
 Cada troca exige encontrar o trecho esperado; se o PocketPal mudar, o script para e mostra qual foi.
 

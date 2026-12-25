@@ -1,0 +1,138 @@
+{
+  "versao": 1,
+  "termos": {
+    "manda": "(?:manda|mande|mandar|envia|envie|enviar|escreve|escreva)",
+    "msg": "(?:(?:uma |a )?(?:mensagem|msg))",
+    "pra": "(?:pra|para|pro|ao|a)",
+    "no_zap": "(?:no|pelo|via) (?:whatsapp|zapzap|zap|whats|uatizap)",
+    "dizendo": "(?:dizendo que|dizendo|falando que|falando|escrito|com o texto|que)",
+    "toca": "(?:toca|toque|tocar|bota|bote|coloca|coloque|poe)"
+  },
+  "receitas": [
+    {
+      "nome": "mensagem_whatsapp",
+      "descricao": "manda mensagem no WhatsApp",
+      "exemplo": {"quem": "Ana", "texto": "oi"},
+      "campos": {
+        "quem": {"tipo": "contato", "pergunta": "Para quem é a mensagem?"},
+        "texto": {"tipo": "texto", "pergunta": "O que eu escrevo?"}
+      },
+      "frases": [
+        "<manda> <msg> <pra> {quem} <no_zap> <dizendo> {texto}",
+        "<manda> <msg> <no_zap> <pra> {quem} <dizendo> {texto}",
+        "<manda> <msg> <pra> {quem} <dizendo> {texto}",
+        "<manda> <msg> <no_zap> <pra> {quem}",
+        "<manda> <msg> <pra> {quem} <no_zap>",
+        "<manda> <msg> <pra> {quem}",
+        "(?:fala|fale|diz|diga|avisa|avise) (?:<pra> |o )?{quem} <no_zap> que {texto}",
+        "<manda> (?!(?:uma |um |a |o |essa |esse )?(?:foto|video|audio|arquivo|imagem|localizacao|link|print|email|e-mail|msg|mensagem)){texto} <pra> {quem} <no_zap>"
+      ],
+      "passos": [
+        {"perguntar": "Posso mandar \"{texto}\" para {quem.nome}?"},
+        {
+          "abrir": "https://api.whatsapp.com/send?phone={quem.numero}&text={texto}",
+          "pacotes": ["com.whatsapp", "com.whatsapp.w4b"]
+        },
+        {"campo_com": "{texto}"},
+        {"enviar": "Enviar"},
+        {"campo_sem": "{texto}"}
+      ],
+      "feito": "Enviei para {quem.nome}."
+    },
+    {
+      "nome": "ligar",
+      "descricao": "faz uma ligação",
+      "exemplo": {"quem": "Ana"},
+      "campos": {
+        "quem": {"tipo": "contato", "pergunta": "Ligar para quem?"}
+      },
+      "frases": [
+        "(?:liga|ligue|ligar|telefona|telefone|telefonar) (?:pra|para|pro|ao) {quem}"
+      ],
+      "passos": [
+        {"perguntar": "Ligo para {quem.nome}?"},
+        {"ligar": "{quem.telefone}"}
+      ],
+      "feito": ""
+    },
+    {
+      "nome": "rota",
+      "descricao": "mostra o caminho no mapa",
+      "exemplo": {"lugar": "Shopping Center Norte"},
+      "campos": {
+        "lugar": {"tipo": "texto", "pergunta": "Para onde?"}
+      },
+      "frases": [
+        "(?:me leva|me leve|navega|navegue|(?:abre |mostra |traca )?(?:a |uma )?(?:rota|caminho)|como (?:eu )?(?:chego|vou)) (?:ate|pra|para|pro|ao|em|no|na) (?:o |a )?{lugar}"
+      ],
+      "passos": [
+        {
+          "abrir": "https://www.google.com/maps/dir/?api=1&destination={lugar}",
+          "pacotes": ["com.google.android.apps.maps"]
+        }
+      ],
+      "feito": "Aqui está o caminho para {lugar}."
+    },
+    {
+      "nome": "video_youtube",
+      "descricao": "procura um vídeo no YouTube",
+      "exemplo": {"busca": "receita de bolo"},
+      "campos": {
+        "busca": {"tipo": "texto", "pergunta": "Que vídeo?"}
+      },
+      "frases": [
+        "<toca> {busca} no you ?tube"
+      ],
+      "passos": [
+        {
+          "abrir": "https://www.youtube.com/results?search_query={busca}",
+          "pacotes": ["com.google.android.youtube"]
+        }
+      ],
+      "feito": "Achei estes vídeos de {busca}."
+    },
+    {
+      "nome": "tocar_musica",
+      "descricao": "toca música ou artista",
+      "exemplo": {"busca": "Legião Urbana"},
+      "campos": {
+        "busca": {"tipo": "texto", "pergunta": "O que eu toco?"}
+      },
+      "frases": [
+        "<toca> (?:a musica |uma musica d[aeo] |musica d[aeo] )?{busca} no (?:spotify|you ?tube music|deezer)",
+        "<toca> (?:a musica |uma musica d[aeo] |musica d[aeo] ){busca}",
+        "toca (?!(?:em|no|na|nos|nas|o|a) ){busca}"
+      ],
+      "passos": [
+        {
+          "musica": "{busca}",
+          "pacotes": [
+            "com.spotify.music",
+            "com.google.android.apps.youtube.music",
+            "deezer.android.app"
+          ]
+        }
+      ],
+      "feito": ""
+    },
+    {
+      "nome": "baixar_app",
+      "descricao": "procura um app na Play Store",
+      "exemplo": {"busca": "Duolingo"},
+      "campos": {
+        "busca": {"tipo": "texto", "pergunta": "Qual aplicativo?"}
+      },
+      "frases": [
+        "(?:instala|instale|instalar|baixa|baixe|baixar) (?:o |a )?(?:app |aplicativo |jogo )(?:do |da |de )?{busca}",
+        "(?:instala|instale|instalar) (?:o |a )?{busca}"
+      ],
+      "passos": [
+        {
+          "abrir": "https://play.google.com/store/search?c=apps&q={busca}",
+          "pacotes": ["com.android.vending"]
+        }
+      ],
+      "feito": "Procurei {busca} na Play Store. É só tocar em instalar."
+    }
+  ]
+}

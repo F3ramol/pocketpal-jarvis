@@ -2,7 +2,11 @@ import {
   runAndroidAction,
   type ActionReport,
 } from '../../assistant/core/AndroidActions';
-import {parseAction, type JarvisAction} from '../../assistant/core/protocol';
+import {
+  isAndroidAction,
+  parseAction,
+  type JarvisAction,
+} from '../../assistant/core/protocol';
 import type {TalentEngine, TalentResult, ToolDefinition} from './types';
 
 type Args = Record<string, unknown>;
@@ -91,7 +95,7 @@ export class AndroidControlEngine implements TalentEngine {
 
   async execute(args: Args): Promise<TalentResult> {
     const action = toAction(args);
-    if (!action || action.acao === 'responder') {
+    if (!isAndroidAction(action)) {
       const summary = 'Operação inválida ou com parâmetro faltando.';
       return {type: 'error', summary, errorMessage: summary};
     }

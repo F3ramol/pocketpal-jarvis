@@ -1,4 +1,5 @@
-import {parseFastCommand, parseNumber} from '../core/commands';
+import {parseFastCommand, parseNextStep} from '../core/commands';
+import {parseNumber} from '../core/number';
 import {parseAction, partialAnswer} from '../core/protocol';
 import {parseYesNo, riskOf} from '../core/sensitive';
 import {findApp} from '../core/text';
@@ -105,6 +106,46 @@ describe('fast commands', () => {
     expect(parseFastCommand('quem descobriu o Brasil?', apps, now)).toBeNull();
     expect(parseFastCommand('procura o João no WhatsApp', apps)).toBeNull();
     expect(parseFastCommand('cancela', apps)).toEqual({kind: 'stop'});
+  });
+
+  it.each([
+    ['Quanto é 10 + 10?', 'Dá 20.'],
+    ['quanto é dez mais vinte e cinco', 'Dá 35.'],
+    ['quanto é 2 + 3 x 4', 'Dá 14.'],
+    ['Jarvis, quanto dá 15% de 1.200', 'Dá 180.'],
+    ['calcula 7 dividido por 2', 'Dá 3,5.'],
+    ['quanto é 10 dividido por 3', 'Dá aproximadamente 3,3333.'],
+    ['quanto é 5 menos 8', 'Dá menos 3.'],
+    ['quanto é 4 dividido por 0', 'Não dá para dividir por zero.'],
+  ])('calculates "%s"', (text, answer) => {
+    expect(parseFastCommand(text, apps)).toEqual({kind: 'say', text: answer});
+  });
+
+  it.each(['quanto é um dólar', 'quanto é 200 + 10%', '25/12', 'mais tarde'])(
+    'leaves "%s" to the model',
+    text => {
+      expect(parseFastCommand(text, apps)).toBeNull();
+    },
+  );
+
+  it('continues inside an app only when the step is clear', () => {
+    expect(parseNextStep('clica em Entrar', apps)?.action).toEqual({
+      acao: 'tocar',
+      alvo: 'Entrar',
+    });
+    expect(parseNextStep('pesquisa Anitta', apps)).toBeNull();
+    expect(parseNextStep('digita oi e envia', apps)).toBeNull();
+    expect(parseNextStep('manda oi pra Ana', apps)).toBeNull();
+  });
+
+  it('keeps and reads notes without the model', () => {
+    expect(parseFastCommand('anota que o carro está na vaga 12', apps)).toEqual(
+      {kind: 'keep', text: 'o carro está na vaga 12'},
+    );
+    expect(parseFastCommand('o que você anotou?', apps)).toEqual({
+      kind: 'notes',
+    });
+    expect(parseFastCommand('me lembra de comprar pão às 8', apps)).toBeNull();
   });
 
   it('reads numbers', () => {

@@ -1,5 +1,18 @@
 # Estado do projeto
 
+## v3: tarefas prontas, voz e memória
+
+Verificado por testes automáticos, com o Android simulado. Ainda não verificado num celular: o envio pelo WhatsApp, a ligação, a música, a troca de voz e a gravação do chat.
+
+## v2.1: menos espera
+
+- Contas simples, comandos encadeados ("abre X e clica em Y") e comandos diretos não passam pelo modelo.
+- O modelo recebe só a parte da tela que importa para o pedido, em vez da lista inteira.
+- As esperas depois de cada toque são menores, e comandos diretos não esperam a tela.
+- Configurações › Jarvis mostra onde foi o tempo do último pedido.
+
+O ganho num celular ainda não foi medido.
+
 ## Verificado na v2
 
 - O patch aplica sobre a revisão fixada do PocketPal (`ae0e943`) e pode ser reaplicado sem mudar nada.
@@ -12,6 +25,6 @@ Testes originais do PocketPal que passam a falhar, de propósito: os que exigem 
 
 ## Ainda não verificado
 
-- A compilação completa do APK v2.
-- O uso num celular de verdade: tempo até a primeira palavra, qualidade do reconhecimento, consumo de memória e bateria.
+- A compilação completa do APK v3 (a da v2 passou no GitHub Actions, e quem usa confirmou que ela responde e mexe na tela).
+- Medidas num celular de verdade: tempo até a primeira palavra, qualidade do reconhecimento, consumo de memória e bateria.
 - O comportamento de fabricantes que fecham apps em segundo plano.

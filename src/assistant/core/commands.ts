@@ -1,3 +1,5 @@
+import {calculate} from './calculator';
+import {parseNumber} from './number';
 import type {AndroidAction} from './protocol';
 import {findApp, normalize, type AppEntry} from './text';
 
@@ -8,29 +10,10 @@ import {findApp, normalize, type AppEntry} from './text';
 export type FastCommand =
   | {kind: 'act'; action: AndroidAction; done: string; rest?: string}
   | {kind: 'say'; text: string}
+  | {kind: 'keep'; text: string}
+  | {kind: 'notes'}
+  | {kind: 'forget'}
   | {kind: 'stop'};
-
-const NUMBERS: Record<string, number> = {
-  um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6,
-  sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13,
-  quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17,
-  dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40,
-  cinquenta: 50, sessenta: 60,
-}; // prettier-ignore
-
-/** "25", "vinte" or "vinte e cinco". */
-export const parseNumber = (words: string): number | null => {
-  const plain = words.trim();
-  if (/^\d+$/.test(plain)) {
-    return Number(plain);
-  }
-  const parts = plain.split(/\s+e\s+/);
-  const values = parts.map(part => NUMBERS[part]);
-  if (values.length > 2 || values.some(value => value === undefined)) {
-    return null;
-  }
-  return values.reduce<number>((sum, value) => sum + value!, 0);
-};
 
 const two = (n: number) => String(n).padStart(2, '0');
 
@@ -261,6 +244,27 @@ export const parseFastCommand = (
     return {kind: 'stop'};
   }
   if (
+    /^(?:(?:comeca|comece|inicia|inicie|abre|abra) (?:uma )?)?(?:nova conversa|conversa nova)$|^(?:esquece|esqueca|limpa|limpe) (?:a |essa |nossa |toda a )?conversa$/.test(
+      plain,
+    )
+  ) {
+    return {kind: 'forget'};
+  }
+  if (
+    /^(?:(?:le|leia|ler|mostra|mostre|me diz|quais sao) (?:as |suas |minhas |as suas |as minhas )?(?:notas|anotacoes)(?: guardadas)?|o que (?:voce|vc) (?:anotou|guardou))$/.test(
+      plain,
+    )
+  ) {
+    return {kind: 'notes'};
+  }
+  const kept =
+    /^(?:anota|anote|guarda|guarde|memoriza|memorize|lembra|lembre)(?:\s+a[íi])?(?:\s+(?:que|isso))[\s,:]+(.+)$/i.exec(
+      spoken,
+    );
+  if (kept) {
+    return {kind: 'keep', text: kept[1]!};
+  }
+  if (
     /^(que horas (sao|e)( agora)?|me diz as horas|me diga as horas)$/.test(
       plain,
     )
@@ -273,6 +277,10 @@ export const parseFastCommand = (
     )
   ) {
     return {kind: 'say', text: `Hoje é ${spokenDate(now)}.`};
+  }
+  const result = calculate(spoken);
+  if (result !== null) {
+    return {kind: 'say', text: result};
   }
   for (const [pattern, action, done] of SIMPLE) {
     if (pattern.test(plain)) {
@@ -296,7 +304,13 @@ export const parseFastCommand = (
     };
   }
   const typed = /^(?:digita|digite|digitar)\s+(.+)$/i.exec(spoken);
-  if (typed) {
+  // "digita oi e envia" is two steps.
+  if (
+    typed &&
+    !/\s+e\s+(?:envi|mand|pesquis|busc|apert|cli[cq]|d[áa]\s+enter)/i.test(
+      typed[1]!,
+    )
+  ) {
     return {
       kind: 'act',
       action: {acao: 'digitar', texto: typed[1]!},
@@ -310,7 +324,7 @@ export const parseFastCommand = (
   if (
     tapped &&
     !/\s+e\s+/i.test(tapped[1]!) &&
-    !/^(?:toca|tocar)\s+[oa]\s/i.test(spoken)
+    !/^(?:toca|toque|tocar)\s+[oa]\s/i.test(spoken)
   ) {
     return {
       kind: 'act',
@@ -319,4 +333,15 @@ export const parseFastCommand = (
     };
   }
   return parseSearch(spoken) ?? parseOpen(spoken, apps);
+};
+
+/** Steps that mean the same inside any app; a search, for one, does not. */
+export const parseNextStep = (
+  rest: string,
+  apps: AppEntry[],
+): Extract<FastCommand, {kind: 'act'}> | null => {
+  const next = parseFastCommand(rest, apps);
+  return next?.kind === 'act' && next.action.acao !== 'abrir_site'
+    ? next
+    : null;
 };

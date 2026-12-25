@@ -41,6 +41,16 @@ describe('runAndroidAction', () => {
     });
   });
 
+  it('does not wait for the screen when nobody will read it', async () => {
+    await runAndroidAction(
+      {acao: 'abrir_app', app: 'WhatsApp'},
+      undefined,
+      false,
+    );
+    expect(bridge.waitForScreen).not.toHaveBeenCalled();
+    expect(bridge.readScreen).not.toHaveBeenCalled();
+  });
+
   it('taps a sensitive button only after a yes', async () => {
     bridge.tap.mockImplementation(async (_, confirmed) =>
       confirmed

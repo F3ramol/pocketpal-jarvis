@@ -61,6 +61,8 @@ checks = {
     'the script merges every permission': all(p in script for p in permissions),
     'the service may use the microphone': 'specialUse|microphone' in additions and 'specialUse|microphone' in script,
     'the session is registered at start': 'registerJarvis();' in patch_v2,
+    'speech speed reaches Android': 'patch_speech' in patch_v2 and 'speed: jarvisSettings.speechRate' in read('src/assistant/session/voice.ts'),
+    'the recipe file is where the app looks for it': 'src/assistant/recipes/receitas.json' in read('src/assistant/recipes/update.ts') and (root / 'src/assistant/recipes/receitas.json').exists(),
     'whisper gets a shorter window': 'audioCtx' in patch_v2,
     'v2 patch runs after the first one': 'patch_v2.py' in script,
     'plain JSON calls work in the written chat': 'parseTextTalentCall' in script,

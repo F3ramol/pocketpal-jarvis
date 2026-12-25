@@ -1,8 +1,10 @@
 import {modelStore} from '../../store';
 import {runAndroidAction} from '../core/AndroidActions';
 import {AssistantBridge} from '../native/AssistantBridge';
+import {runRecipe} from '../recipes/runRecipe';
 import {jarvisRuntime} from '../runtime';
 import {runJarvisAgent} from '../session/agent';
+import {loadExchanges, saveExchange} from '../session/chat';
 import {JarvisSession} from '../session/JarvisSession';
 import {listen} from '../session/microphone';
 import {transcribe} from '../session/recognizer';
@@ -27,6 +29,13 @@ jest.mock('../core/AndroidActions', () => ({
   ]),
   runAndroidAction: jest.fn(async () => ({ok: true, message: 'Feito.'})),
 }));
+jest.mock('../session/chat', () => ({
+  loadExchanges: jest.fn(async () => []),
+  saveExchange: jest.fn(async () => {}),
+  startNewChat: jest.fn(async () => {}),
+  trimExchanges: (history: unknown[]) => history,
+}));
+jest.mock('../recipes/runRecipe', () => ({runRecipe: jest.fn()}));
 jest.mock('../session/agent', () => ({runJarvisAgent: jest.fn()}));
 jest.mock('../session/microphone', () => ({listen: jest.fn()}));
 jest.mock('../session/recognizer', () => ({transcribe: jest.fn()}));
@@ -87,6 +96,7 @@ describe('JarvisSession', () => {
     expect(runAndroidAction).toHaveBeenCalledWith(
       {acao: 'abrir_app', app: 'com.youtube'},
       expect.any(Function),
+      false,
     );
     expect(runJarvisAgent).not.toHaveBeenCalled();
     expect(spoken).toEqual(['Abrindo YouTube.']);
@@ -96,6 +106,70 @@ describe('JarvisSession', () => {
       ),
     );
     expect(jarvisRuntime.sessionActive).toBe(false);
+  });
+
+  it('chains clear steps and gives the model what is left', async () => {
+    hears('Abre o YouTube e clica em Entrar', 'Clica em Sair');
+    await new JarvisSession().start();
+    expect(runAndroidAction).toHaveBeenCalledTimes(2);
+    expect(runJarvisAgent).not.toHaveBeenCalled();
+
+    jest
+      .mocked(runAndroidAction)
+      .mockResolvedValueOnce({ok: false, message: 'Nada.', screen: 'App: X'});
+    jest
+      .mocked(runJarvisAgent)
+      .mockResolvedValue({answer: 'Não achei.', acted: true});
+    await new JarvisSession().start();
+    expect(jest.mocked(runJarvisAgent).mock.calls[0]![0].progress).toEqual({
+      ok: false,
+      message: 'Nada.',
+      screen: 'App: X',
+    });
+  });
+
+  it('asks for what is missing and goes on with the answer', async () => {
+    hears(
+      'manda mensagem pra Ana no WhatsApp e depois abre o YouTube',
+      'cheguei',
+    );
+    jest
+      .mocked(runRecipe)
+      .mockResolvedValueOnce({
+        kind: 'ask',
+        text: 'O que eu escrevo?',
+        field: 'texto',
+      })
+      .mockResolvedValueOnce({kind: 'done', text: 'Enviei para Ana.'});
+    await new JarvisSession().start();
+    expect(jest.mocked(runRecipe).mock.calls[1]![0].values).toEqual({
+      quem: 'Ana',
+      texto: 'cheguei',
+    });
+    expect(runAndroidAction).toHaveBeenCalledTimes(1);
+    expect(runJarvisAgent).not.toHaveBeenCalled();
+    expect(spoken).toEqual([
+      'O que eu escrevo?',
+      'Enviei para Ana.',
+      'Abrindo YouTube.',
+    ]);
+    expect(saveExchange).toHaveBeenCalledTimes(3);
+  });
+
+  it('hands a failed recipe to the model, and gives it the chat', async () => {
+    const before = [{user: 'oi', answer: 'Oi!'}];
+    jest.mocked(loadExchanges).mockResolvedValueOnce(before);
+    hears('liga pra Ana');
+    const report = {ok: false, message: 'ligar: falhou'};
+    jest.mocked(runRecipe).mockResolvedValueOnce({kind: 'failed', report});
+    jest
+      .mocked(runJarvisAgent)
+      .mockResolvedValue({answer: 'Não deu.', acted: true});
+    await new JarvisSession().start();
+    expect(jest.mocked(runJarvisAgent).mock.calls[0]![0]).toMatchObject({
+      progress: report,
+      history: before,
+    });
   });
 
   it('asks aloud before a sensitive step and obeys a spoken yes', async () => {

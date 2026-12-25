@@ -46,8 +46,9 @@ const readScreen = async (): Promise<string | undefined> => {
   }
 };
 
-const SETTLE_MS = 2500;
-const APP_START_MS = 5000;
+// Upper limits: a screen that goes quiet sooner ends the wait.
+const SETTLE_MS = 1200;
+const APP_START_MS = 3500;
 
 const settle = async (
   message: string,
@@ -56,7 +57,15 @@ const settle = async (
 ): Promise<ActionReport> => {
   // Without accessibility the app still opens; only the reading is missing.
   await AssistantBridge.waitForScreen(packageName, timeout).catch(() => false);
-  return {ok: true, message, screen: await readScreen()};
+  let screen = await readScreen();
+  if (timeout === APP_START_MS && screen && screen.split('\n').length < 4) {
+    // A splash screen is quiet too.
+    await AssistantBridge.waitForScreen(packageName, SETTLE_MS).catch(
+      () => false,
+    );
+    screen = await readScreen();
+  }
+  return {ok: true, message, screen};
 };
 
 const fail = async (
@@ -96,11 +105,18 @@ const httpUrl = (url: string): string | null => {
     : null;
 };
 
-/** Carries out one action and reports what the screen shows afterwards. */
+/**
+ * Carries out one action and reports what the screen shows afterwards. With
+ * `look` off it returns as soon as Android accepts the action.
+ */
 export const runAndroidAction = async (
   action: AndroidAction,
   confirm?: Confirm,
+  look = true,
 ): Promise<ActionReport> => {
+  const finish: typeof settle = look
+    ? settle
+    : async message => ({ok: true, message});
   switch (action.acao) {
     case 'abrir_app': {
       const ranked = rankApps(action.app, await getApps());
@@ -113,13 +129,13 @@ export const runAndroidAction = async (
       }
       const {packageName, label} = best.app;
       return (await AssistantBridge.launchApp(packageName))
-        ? settle(`${label} aberto.`, packageName, APP_START_MS)
+        ? finish(`${label} aberto.`, packageName, APP_START_MS)
         : fail(`O Android não abriu ${label}.`);
     }
     case 'abrir_site': {
       const url = httpUrl(action.url);
       return url && (await AssistantBridge.openUrl(url))
-        ? settle(`Abri ${url}.`, null, APP_START_MS)
+        ? finish(`Abri ${url}.`, null, APP_START_MS)
         : fail(`Não consegui abrir o endereço "${action.url}".`);
     }
     case 'ler_tela':
@@ -139,7 +155,7 @@ export const runAndroidAction = async (
       }
       switch (result.status) {
         case 'ok':
-          return settle(`Toquei em "${result.label || action.alvo}".`);
+          return finish(`Toquei em "${result.label || action.alvo}".`);
         case 'blocked':
           return fail(BLOCKED);
         case 'not_found':
@@ -158,7 +174,7 @@ export const runAndroidAction = async (
       );
       switch (result.status) {
         case 'ok':
-          return settle(
+          return finish(
             `Digitei "${action.texto}". Nada foi enviado ainda: use enter para pesquisar ou toque no botão de enviar.`,
           );
         case 'blocked':
@@ -180,7 +196,7 @@ export const runAndroidAction = async (
         return fail(REFUSED);
       }
       return result.status === 'ok'
-        ? settle('Enter pressionado.')
+        ? finish('Enter pressionado.')
         : fail(
             'Este campo não aceita Enter. Toque no botão da tela que faz a busca ou o envio.',
             true,
@@ -191,7 +207,7 @@ export const runAndroidAction = async (
         action.direcao === 'cima' ? 'backward' : 'forward',
       );
       return result.status === 'ok'
-        ? settle('Rolei a tela.')
+        ? finish('Rolei a tela.')
         : fail('Não dá para rolar mais nessa direção.');
     }
     case 'voltar':
@@ -200,7 +216,7 @@ export const runAndroidAction = async (
         action.acao === 'voltar' ? 'back' : 'home',
       );
       return result.status === 'ok'
-        ? settle(action.acao === 'voltar' ? 'Voltei.' : 'Fui para o início.')
+        ? finish(action.acao === 'voltar' ? 'Voltei.' : 'Fui para o início.')
         : fail('O Android não aceitou.');
     }
     case 'sistema': {

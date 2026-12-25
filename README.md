@@ -14,10 +14,21 @@ Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo
 | Botão e "island" | Botão animado que muda de cor, e uma pílula no topo: "Estou escutando", "Entendendo", "Tocando em Enviar", "Falando"... |
 | App fechado | Escuta, pensa, age e fala sem o PocketPal na tela. |
 
+## Novidades da v3: feita para um modelo pequeno
+
+O modelo só entende o pedido e preenche uma ficha; o código executa e confere cada etapa.
+
+- **Tarefas prontas:** mensagem no WhatsApp, ligação, rota, vídeo, música e busca na Play Store. Ditas de forma clara, nem passam pelo modelo. Se faltar algo, ele pergunta ("Qual João?", "O que eu escrevo?").
+- **Bloco de notas:** ele anota o plano, o que descobriu e o que falta, e relê tudo a cada passo, em qualquer tarefa. Com "anota que..." a nota fica guardada; dá para ver e editar em **Configurações → Jarvis**.
+- **Lista de tarefas:** "faz X, depois Y" é feito um por vez.
+- **Tarefas novas sem APK novo:** edite `src/assistant/recipes/receitas.json` na `main`, aumente `versao` e toque em **Buscar tarefas novas**.
+- **Voz:** escolha a voz e arraste a velocidade em **Configurações → Jarvis**.
+- **Memória:** a conversa por voz fica no chat "Jarvis (voz)", e ele considera as últimas mensagens. Diga "nova conversa" para recomeçar.
+
 ## Compilar sem PC
 
 1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
-2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v2`.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v3`.
 3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
 
 O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.
@@ -44,7 +55,7 @@ Antes de enviar, publicar, apagar ou confirmar ele pergunta, e só segue com um 
 
 ## Limites
 
-- Tarefas com vários passos dependem do modelo. Um modelo pequeno erra mais; use o maior que rodar bem no seu celular.
+- Tarefas com vários passos dependem do modelo. Um modelo pequeno é mais rápido e vai bem nas tarefas prontas, mas erra mais no resto.
 - Jogos, vídeos e telas protegidas não mostram seu conteúdo ao Android, então ele não consegue ler nem tocar neles.
 - Com **Deixar tudo carregado** ligado, os modelos ocupam memória enquanto o botão estiver ativo. Se o celular fechar o app, desligue essa opção.
 - O estado dos testes está em [PROJECT_STATUS.md](PROJECT_STATUS.md).

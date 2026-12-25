@@ -88,6 +88,8 @@ for permission in (
     'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     'android.permission.POST_PROMOTED_NOTIFICATIONS',
     'com.android.alarm.permission.SET_ALARM',
+    'android.permission.READ_CONTACTS',
+    'android.permission.CALL_PHONE',
 ):
     if f'"{permission}"' not in s:
         i = s.find('>')

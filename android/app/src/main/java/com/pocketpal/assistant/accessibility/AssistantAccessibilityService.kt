@@ -190,9 +190,22 @@ class AssistantAccessibilityService : AccessibilityService() {
     private fun numbered(target: String): Item? =
         target.trim().toIntOrNull()?.let { listed.getOrNull(it - 1) }
 
+    private fun stillThere(item: Item, root: AccessibilityNodeInfo): Boolean {
+        val node = item.node
+        if (node.windowId != root.windowId || !node.refresh() || !node.isVisibleToUser) return false
+        val label = when (item.kind) {
+            Kind.FIELD, Kind.SECRET -> fieldItem(node).label
+            Kind.BUTTON -> clean(mergedText(node).ifEmpty { idLabel(node) })
+            Kind.TEXT -> clean(ownText(node))
+        }
+        return label == item.label
+    }
+
     private fun find(target: String, root: AccessibilityNodeInfo, only: (Item) -> Boolean = { true }): Item? {
-        val items = itemsOf(root).filter(only)
         val listedItem = numbered(target)
+        // Checking the one item spares walking the whole screen again.
+        if (listedItem != null && only(listedItem) && stillThere(listedItem, root)) return listedItem
+        val items = itemsOf(root).filter(only)
         if (listedItem != null) {
             // Lists reuse their rows: the same node may now be another item.
             items.firstOrNull { it.node == listedItem.node && it.label == listedItem.label }?.let { return it }
@@ -368,11 +381,11 @@ class AssistantAccessibilityService : AccessibilityService() {
     fun waitForScreen(pkg: String?, timeoutMs: Long): Boolean {
         val start = SystemClock.uptimeMillis()
         // The first change takes a moment to begin.
-        Thread.sleep(150)
+        Thread.sleep(120)
         while (SystemClock.uptimeMillis() - start < timeoutMs) {
             val quiet = SystemClock.uptimeMillis() - lastChangeAt >= QUIET_MS
             if (quiet && (pkg == null || targetRoot()?.packageName == pkg)) return true
-            Thread.sleep(50)
+            Thread.sleep(30)
         }
         return false
     }
@@ -383,7 +396,7 @@ class AssistantAccessibilityService : AccessibilityService() {
         private const val MAX_LABEL = 90
         private const val MAX_NODES = 1500
         private const val MIN_SCORE = 0.7
-        private const val QUIET_MS = 300L
+        private const val QUIET_MS = 200L
 
         @Volatile
         var current: AssistantAccessibilityService? = null

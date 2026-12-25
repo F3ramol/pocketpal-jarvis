@@ -7,14 +7,19 @@ import {
   runAndroidAction,
   type ActionReport,
 } from '../core/AndroidActions';
-import {parseFastCommand} from '../core/commands';
+import {cleanOrder, parseFastCommand, parseNextStep} from '../core/commands';
+import {Notebook} from '../core/notebook';
 import type {AndroidAction} from '../core/protocol';
 import {parseYesNo} from '../core/sensitive';
 import {AssistantBridge, type IslandState} from '../native/AssistantBridge';
+import {matchRecipe, recipeAction, type RecipeCall} from '../recipes/recipes';
+import {runRecipe, type RecipeOutcome} from '../recipes/runRecipe';
+import {splitTasks} from '../recipes/tasks';
 import {jarvisRuntime} from '../runtime';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
-import {runJarvisAgent, type Exchange} from './agent';
+import {runJarvisAgent, type Exchange, type StepCost} from './agent';
+import {loadExchanges, saveExchange, startNewChat, trimExchanges} from './chat';
 import {listen, type Listening} from './microphone';
 import {
   ensureModel,
@@ -24,14 +29,16 @@ import {
   releaseIfUnwanted,
 } from './models';
 import {transcribe} from './recognizer';
+import {describeCost} from './cost';
 import {openSpeaker, type Speaker} from './voice';
 
 const FIRST_WAIT_MS = 8000;
 const FOLLOW_UP_WAIT_MS = 6000;
 const CONFIRM_WAIT_MS = 7000;
-/** A later tap starts a new subject. */
-const MEMORY_MS = 5 * 60_000;
-const MEMORY_TURNS = 4;
+/** After this long the notes of a task no longer help the next one. */
+const DRAFT_MS = 30 * 60_000;
+/** After this long an unanswered question is forgotten. */
+const PENDING_MS = 2 * 60_000;
 
 const describeAction = (action: AndroidAction): string => {
   switch (action.acao) {
@@ -91,6 +98,20 @@ export class JarvisSession {
   private onSpeechCancelled: (() => void) | null = null;
   private history: Exchange[] = [];
   private lastTurnAt = 0;
+  private readonly notes = new Notebook(
+    () => jarvisSettings.keptNotes,
+    page => jarvisSettings.setKeptNotes(page),
+  );
+  /** A recipe that waits for one field, and the tasks left after it. */
+  private pending: {
+    call: RecipeCall;
+    field: string;
+    tries: number;
+    rest: string[];
+  } | null = null;
+  private hearingMs = 0;
+  /** Time spent waiting for the person's yes or no. */
+  private confirmMs = 0;
 
   /** Resolves when the session ends. A second call joins the first. */
   start(): Promise<void> {
@@ -197,15 +218,26 @@ export class JarvisSession {
   }
 
   private async converse(): Promise<void> {
-    if (Date.now() - this.lastTurnAt > MEMORY_MS) {
-      this.history = [];
+    if (Date.now() - this.lastTurnAt > PENDING_MS) {
+      this.pending = null;
     }
+    if (Date.now() - this.lastTurnAt > DRAFT_MS) {
+      this.notes.clearDraft();
+    }
+    // Read each time: the person may have typed in the chat meanwhile.
+    const remembered = loadExchanges()
+      .then(history => {
+        this.history = history;
+      })
+      .catch(error => console.warn('[jarvis] chat not read:', error));
     let waitMs = FIRST_WAIT_MS;
     // The mic opens now; the models load while the person talks.
     while (!this.abort.signal.aborted) {
       const pcm = this.hear(waitMs, 'listening', 'Estou escutando');
       const recognizer = inBackground(ensureRecognizer());
-      const model = inBackground(ensureModel());
+      const model = inBackground(
+        remembered.then(() => ensureModel(this.history)),
+      );
       const voice = inBackground(loadVoiceReady());
       const utterance = await pcm;
       if (!utterance || this.abort.signal.aborted) {
@@ -213,7 +245,10 @@ export class JarvisSession {
       }
       this.phase = 'working';
       this.island('processing', 'Entendendo');
-      const heard = await transcribe(utterance, await recognizer);
+      const tier = await recognizer;
+      const startedAt = Date.now();
+      const heard = await transcribe(utterance, tier);
+      this.hearingMs = Date.now() - startedAt;
       if (this.abort.signal.aborted) {
         return;
       }
@@ -222,6 +257,7 @@ export class JarvisSession {
         await pause(1500);
         return;
       }
+      await remembered;
       const answer = await this.respond(heard, model, voice);
       this.lastTurnAt = Date.now();
       if (answer === null || this.abort.signal.aborted) {
@@ -257,7 +293,7 @@ export class JarvisSession {
     }
   }
 
-  /** The answer, or null when the session should end here. */
+  /** The last answer, or null when the session should end here. */
   private async respond(
     heard: string,
     model: Promise<void>,
@@ -266,7 +302,87 @@ export class JarvisSession {
     const apps = await getApps().catch(() => []);
     const command = parseFastCommand(heard, apps);
     if (command?.kind === 'stop') {
+      this.pending = null;
       return null;
+    }
+    if (command?.kind === 'forget') {
+      this.pending = null;
+      this.history = [];
+      this.notes.clearDraft();
+      await startNewChat();
+      await this.say('Pronto, conversa nova.', voice);
+      return '';
+    }
+
+    const waiting = this.pending;
+    this.pending = null;
+    let answer: string | null = null;
+    let tasks: string[];
+    if (waiting) {
+      tasks = waiting.rest;
+      const call = {
+        recipe: waiting.call.recipe,
+        values: {...waiting.call.values, [waiting.field]: cleanOrder(heard)},
+      };
+      answer = await this.doRecipe(
+        heard,
+        call,
+        model,
+        voice,
+        tasks,
+        waiting.tries + 1,
+      );
+      if (answer === null || this.pending) {
+        return answer;
+      }
+    } else {
+      tasks = splitTasks(cleanOrder(heard), part => {
+        const known = parseFastCommand(part, apps);
+        return (
+          (known !== null && known.kind !== 'stop') ||
+          matchRecipe(cleanOrder(part)) !== null
+        );
+      });
+    }
+    // The list lives here, not in the model: it only ever sees one task.
+    for (let i = 0; i < tasks.length; i++) {
+      const rest = tasks.slice(i + 1);
+      const task = waiting || tasks.length > 1 ? tasks[i]! : heard;
+      answer = await this.doTask(task, model, voice, rest);
+      if (answer === null || this.pending || this.interrupted) {
+        return answer;
+      }
+    }
+    return answer;
+  }
+
+  private async doTask(
+    heard: string,
+    model: Promise<void>,
+    voice: VoiceLoad,
+    rest: string[],
+  ): Promise<string | null> {
+    const apps = await getApps().catch(() => []);
+    let command = parseFastCommand(heard, apps);
+    if (!command) {
+      const call = matchRecipe(cleanOrder(heard));
+      if (call) {
+        return this.doRecipe(heard, call, model, voice, rest);
+      }
+    }
+    const action =
+      command?.kind === 'act' ? JSON.stringify(command.action) : undefined;
+    if (command?.kind === 'keep') {
+      this.notes.keep(command.text);
+      command = {kind: 'say', text: 'Anotado.'};
+    } else if (command?.kind === 'notes') {
+      const {kept} = this.notes;
+      command = {
+        kind: 'say',
+        text: kept.length
+          ? `Tenho anotado: ${kept.join('. ')}.`
+          : 'Não tenho nada anotado.',
+      };
     }
     if (command?.kind === 'say') {
       await this.say(command.text, voice);
@@ -274,25 +390,88 @@ export class JarvisSession {
     }
 
     let progress: ActionReport | undefined;
-    if (command?.kind === 'act') {
+    while (command?.kind === 'act') {
+      const last = !command.rest;
       this.island('acting', command.done.replace(/\.$/, ''), heard);
-      const report = await runAndroidAction(command.action, question =>
-        this.confirm(question, voice),
+      const report = await runAndroidAction(
+        command.action,
+        question => this.confirm(question, voice),
+        !last,
       );
       if (this.abort.signal.aborted) {
         return null;
       }
-      if (report.ok && !command.rest) {
+      if (report.ok && last) {
         this.island('done', command.done);
         await this.say(command.done, voice);
-        return this.remember(heard, command.done);
+        return this.remember(heard, command.done, action);
       }
-      if (report.ok) {
-        progress = report;
-      }
-      // A command that failed is a harder task: the model takes it from here.
+      progress = {
+        ...report,
+        message: [progress?.message, report.message].filter(Boolean).join(' '),
+      };
+      // What failed or is not clear is a harder task: the model takes it from
+      // here, already knowing what happened.
+      command = report.ok ? parseNextStep(command.rest!, apps) : null;
     }
+    return this.think(heard, model, voice, rest, progress);
+  }
 
+  /** A question the recipe needs answered becomes `pending`. */
+  private async perform(
+    call: RecipeCall,
+    voice: VoiceLoad,
+    rest: string[],
+    tries = 0,
+  ): Promise<RecipeOutcome> {
+    const outcome = await runRecipe(
+      call,
+      question => this.confirm(question, voice),
+      this.abort.signal,
+      title => this.island('acting', title, call.recipe.descricao),
+    );
+    if (outcome.kind !== 'ask') {
+      return outcome;
+    }
+    if (tries >= 3) {
+      return {kind: 'stopped', text: 'Não consegui entender. Deixei para lá.'};
+    }
+    this.pending = {call, field: outcome.field, tries, rest};
+    return outcome;
+  }
+
+  private async doRecipe(
+    heard: string,
+    call: RecipeCall,
+    model: Promise<void>,
+    voice: VoiceLoad,
+    rest: string[],
+    tries = 0,
+  ): Promise<string | null> {
+    this.island('acting', 'Preparando', heard);
+    const outcome = await this.perform(call, voice, rest, tries);
+    if (this.abort.signal.aborted) {
+      return null;
+    }
+    if (outcome.kind === 'failed') {
+      return this.think(heard, model, voice, rest, outcome.report);
+    }
+    if (outcome.text) {
+      await this.say(outcome.text, voice);
+    } else {
+      this.island('done', 'Pronto');
+    }
+    return this.remember(heard, outcome.text || 'Feito.', recipeAction(call));
+  }
+
+  /** What only the model can work out. */
+  private async think(
+    heard: string,
+    model: Promise<void>,
+    voice: VoiceLoad,
+    rest: string[],
+    progress?: ActionReport,
+  ): Promise<string | null> {
     this.island('thinking', 'Pensando', heard);
     await model;
     if (this.abort.signal.aborted) {
@@ -306,8 +485,10 @@ export class JarvisSession {
     const onAbort = () => lease.abort();
     this.abort.signal.addEventListener('abort', onAbort);
     this.stopTurn = onAbort;
+    const steps: StepCost[] = [];
+    this.confirmMs = 0;
     try {
-      const {answer} = await runJarvisAgent({
+      const {answer, action} = await runJarvisAgent({
         engine: lease.engine,
         signal: lease.signal,
         task: heard,
@@ -319,15 +500,17 @@ export class JarvisSession {
         stop: toJS(modelStore.activeModel?.stopWords),
         confirm: question => this.confirm(question, voice, heard),
         onAnswer: delta => speech.say(delta),
-        onAction: action =>
-          this.island('acting', describeAction(action), heard),
+        onAction: step => this.island('acting', describeAction(step), heard),
+        onStep: cost => steps.push(cost),
+        notes: this.notes,
+        runRecipe: call => this.perform(call, voice, rest),
       });
       if (this.abort.signal.aborted) {
         await speech.cancel();
         return null;
       }
       await speech.finish();
-      return this.remember(heard, answer);
+      return this.remember(heard, answer || 'Feito.', action);
     } catch (error) {
       await speech.cancel();
       if (this.interrupted) {
@@ -338,14 +521,21 @@ export class JarvisSession {
       }
       throw error;
     } finally {
+      if (steps.length > 0) {
+        jarvisSettings.setLastCost(
+          describeCost(this.hearingMs, steps, this.confirmMs),
+        );
+      }
       this.stopTurn = null;
       this.abort.signal.removeEventListener('abort', onAbort);
       lease.end();
     }
   }
 
-  private remember(user: string, answer: string): string {
-    this.history = [...this.history, {user, answer}].slice(-MEMORY_TURNS);
+  private remember(user: string, answer: string, action?: string): string {
+    const exchange: Exchange = {user, answer, ...(action ? {action} : {})};
+    this.history = trimExchanges([...this.history, exchange]);
+    saveExchange(exchange);
     return answer;
   }
 
@@ -428,6 +618,7 @@ export class JarvisSession {
     voice: VoiceLoad,
     detail = '',
   ): Promise<boolean> {
+    const askedAt = Date.now();
     let decided: boolean | null = null;
     const decision = new Promise<boolean>(resolve => {
       this.answerConfirm = yes => {
@@ -464,6 +655,7 @@ export class JarvisSession {
       }
       return decided === true && !this.abort.signal.aborted;
     } finally {
+      this.confirmMs += Date.now() - askedAt;
       this.answerConfirm = null;
       this.phase = 'working';
     }

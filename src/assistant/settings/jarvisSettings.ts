@@ -6,6 +6,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export class JarvisSettings {
   /** `system`: the phone's pt-BR voice; `app`: the voice picked in PocketPal. */
   voiceSource: 'system' | 'app' = 'system';
+  /** One of the phone's voices; null picks the best pt-BR one. */
+  voiceId: string | null = null;
+  /** 1 is the normal speed. */
+  speechRate = 1.15;
   /** Keep listening after every answer, not only after a question. */
   continuous = false;
   /** Keep the models loaded while the bubble is on. */
@@ -18,6 +22,15 @@ export class JarvisSettings {
   memoryWarningAccepted = false;
   /** Portuguese was applied once to PocketPal's own voice settings. */
   portugueseApplied = false;
+
+  /** The conversation in PocketPal's chat list; null starts a new one. */
+  chatId: string | null = null;
+  /** Notes Jarvis keeps, one per line; the person can edit them. */
+  keptNotes = '';
+  /** receitas.json as last downloaded. */
+  recipesJson = '';
+  /** Where the time of the last order went, for the settings card. */
+  lastCost = '';
 
   readonly ready: Promise<void>;
 
@@ -33,6 +46,12 @@ export class JarvisSettings {
         'modelId',
         'memoryWarningAccepted',
         'portugueseApplied',
+        'lastCost',
+        'voiceId',
+        'speechRate',
+        'chatId',
+        'recipesJson',
+        'keptNotes',
       ],
       storage: AsyncStorage,
     }).then(
@@ -43,6 +62,21 @@ export class JarvisSettings {
 
   setVoiceSource(value: 'system' | 'app') {
     this.voiceSource = value;
+  }
+  setVoiceId(value: string | null) {
+    this.voiceId = value;
+  }
+  setSpeechRate(value: number) {
+    this.speechRate = value;
+  }
+  setChatId(value: string | null) {
+    this.chatId = value;
+  }
+  setKeptNotes(value: string) {
+    this.keptNotes = value;
+  }
+  setRecipesJson(value: string) {
+    this.recipesJson = value;
   }
   setContinuous(value: boolean) {
     this.continuous = value;
@@ -58,6 +92,9 @@ export class JarvisSettings {
   }
   acceptMemoryWarning() {
     this.memoryWarningAccepted = true;
+  }
+  setLastCost(value: string) {
+    this.lastCost = value;
   }
   markPortugueseApplied() {
     this.portugueseApplied = true;

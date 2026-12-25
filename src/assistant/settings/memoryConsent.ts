@@ -10,7 +10,8 @@ import {jarvisSettings} from './jarvisSettings';
 export const skipMemoryWarning = async (): Promise<boolean> => {
   await jarvisSettings.ready;
   return (
-    jarvisSettings.memoryWarningAccepted || AppState.currentState === 'background'
+    jarvisSettings.memoryWarningAccepted ||
+    AppState.currentState === 'background'
   );
 };
 

@@ -1,12 +1,18 @@
 package com.pocketpal.assistant.bridge
 
+import android.Manifest
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.provider.AlarmClock
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
 
@@ -43,11 +49,48 @@ class PhoneCommands(private val context: Context) {
         return true
     }
 
-    fun openUrl(url: String): Boolean {
+    fun openUrl(url: String, packageName: String? = null): Boolean {
         val uri = Uri.parse(url)
         if (uri.scheme != "https" && uri.scheme != "http") return false
-        open(Intent(Intent.ACTION_VIEW, uri))
-        return true
+        return tryOpen(Intent(Intent.ACTION_VIEW, uri).setPackage(packageName))
+    }
+
+    private fun tryOpen(intent: Intent): Boolean = try {
+        open(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+
+    fun playMusic(query: String, packageName: String): Boolean = tryOpen(
+        Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            .putExtra(SearchManager.QUERY, query)
+            .setPackage(packageName)
+    )
+
+    private fun granted(permission: String) =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    fun call(number: String): Boolean {
+        if (number.none(Char::isDigit)) return false
+        val action = if (granted(Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        return tryOpen(Intent(action, Uri.fromParts("tel", number, null)))
+    }
+
+    /** Name to number, mobiles first. */
+    fun contacts(): List<Pair<String, String>> {
+        if (!granted(Manifest.permission.READ_CONTACTS)) throw SecurityException("Sem permissão para ver os contatos.")
+        val found = ArrayList<Triple<String, String, Boolean>>()
+        val columns = arrayOf(Phone.DISPLAY_NAME, Phone.NORMALIZED_NUMBER, Phone.NUMBER, Phone.TYPE)
+        context.contentResolver.query(Phone.CONTENT_URI, columns, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(0)?.takeIf(String::isNotBlank) ?: continue
+                val number = cursor.getString(1) ?: cursor.getString(2) ?: continue
+                found.add(Triple(name, number, cursor.getInt(3) == Phone.TYPE_MOBILE))
+            }
+        }
+        return found.sortedByDescending { it.third }.map { it.first to it.second }
     }
 
     /** Package to label, by name. */

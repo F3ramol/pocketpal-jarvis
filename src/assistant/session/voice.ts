@@ -13,8 +13,8 @@ const PORTUGUESE: SupertonicLanguage = 'pt';
 const locale = (voice: Voice): string =>
   (voice.language ?? '').toLowerCase().replace(/_/g, '-');
 
-/** The phone's best offline Brazilian voice; any Portuguese one as fallback. */
-export const pickPortugueseVoice = (voices: Voice[]): Voice | null => {
+/** Offline Brazilian voices first, then any other Portuguese one. */
+export const rankPortugueseVoices = (voices: Voice[]): Voice[] => {
   const rank = (voice: Voice): number => {
     const tag = locale(voice);
     const region = /^(pt|por)-(br|bra)/.test(tag)
@@ -24,15 +24,29 @@ export const pickPortugueseVoice = (voices: Voice[]): Voice | null => {
         : 0;
     return region && region + (voice.requiresNetwork ? 0 : 1);
   };
-  const best = [...voices].sort((a, b) => rank(b) - rank(a))[0];
-  return best && rank(best) > 0 ? best : null;
+  return voices
+    .filter(voice => rank(voice) > 0)
+    .sort((a, b) => rank(b) - rank(a));
 };
 
-let systemVoice: Voice | null = null;
+let systemVoices: Voice[] = [];
 
+/** The phone's Portuguese voices, the best one first. */
+export const portugueseVoices = async (refresh = false): Promise<Voice[]> => {
+  if (refresh || systemVoices.length === 0) {
+    systemVoices = rankPortugueseVoices(await getEngine('system').getVoices());
+  }
+  return systemVoices;
+};
+
+/** The voice the person picked, or the best one. */
 export const systemPortugueseVoice = async (): Promise<Voice | null> => {
-  systemVoice ??= pickPortugueseVoice(await getEngine('system').getVoices());
-  return systemVoice;
+  const voices = await portugueseVoices();
+  return (
+    voices.find(voice => voice.id === jarvisSettings.voiceId) ??
+    voices[0] ??
+    null
+  );
 };
 
 const speaksPortuguese = (voice: Voice): boolean =>
@@ -71,6 +85,7 @@ export const openSpeaker = (voice: Voice, onStart: () => void): Speaker => {
   let started = false;
   const options = {
     firstChunk: 'clause' as const,
+    speed: jarvisSettings.speechRate,
     onProgress: () => {
       if (!started) {
         started = true;
@@ -92,4 +107,18 @@ export const openSpeaker = (voice: Voice, onStart: () => void): Speaker => {
     finish: () => handle.finalize(),
     cancel: () => handle.cancel(),
   };
+};
+
+let sample: Speaker | null = null;
+
+/** Lets the person hear the current voice and speed. */
+export const playSample = async (): Promise<void> => {
+  await sample?.cancel();
+  const voice = await loadVoice();
+  if (!voice) {
+    throw new Error('Este celular não tem uma voz em português.');
+  }
+  sample = openSpeaker(voice, () => {});
+  sample.say('Oi! Eu sou o Jarvis. É assim que eu vou falar com você.');
+  await sample.finish();
 };

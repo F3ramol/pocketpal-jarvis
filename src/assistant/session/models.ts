@@ -9,10 +9,11 @@ import {ttsRuntime} from '../../services/tts';
 import {asrStore, modelStore, ttsStore} from '../../store';
 import type {Model} from '../../utils/types';
 import {ModelOrigin} from '../../utils/types';
+import {applyDownloadedRecipes} from '../recipes/recipes';
 import {jarvisRuntime} from '../runtime';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
-import {warmPrompt} from './agent';
+import {warmPrompt, type Exchange} from './agent';
 import {applyPortugueseDefaults} from './defaults';
 import {loadVoice} from './voice';
 
@@ -25,6 +26,7 @@ let storesReady: Promise<void> | null = null;
 export const prepareStores = (): Promise<void> => {
   storesReady ??= (async () => {
     await jarvisSettings.ready;
+    applyDownloadedRecipes(jarvisSettings.recipesJson);
     await when(() => isHydrated(modelStore) && isHydrated(ttsStore), {
       timeout: 10_000,
     }).catch(() => {});
@@ -65,11 +67,12 @@ const loadModel = async (): Promise<void> => {
   }
 };
 
-let warmedContext: string | undefined;
-
-const warm = async (): Promise<void> => {
-  const id = modelStore.contextId;
-  if (!modelStore.context || warmedContext === id) {
+/**
+ * Runs before every order: a chat in the app may have replaced what the
+ * engine remembers. When it did not, this costs only a few tokens.
+ */
+const warm = async (history: Exchange[]): Promise<void> => {
+  if (!modelStore.context) {
     return;
   }
   const lease = modelStore.tryAcquireGeneration();
@@ -77,8 +80,11 @@ const warm = async (): Promise<void> => {
     return;
   }
   try {
-    await warmPrompt(lease.engine, toJS(modelStore.activeModel?.stopWords));
-    warmedContext = id;
+    await warmPrompt(
+      lease.engine,
+      toJS(modelStore.activeModel?.stopWords),
+      history,
+    );
   } catch (error) {
     console.warn('[jarvis] prompt warm-up failed:', error);
   } finally {
@@ -89,10 +95,10 @@ const warm = async (): Promise<void> => {
 let modelLoading: Promise<void> | null = null;
 
 /** Loads the chat model once however many callers ask. */
-export const ensureModel = (): Promise<void> => {
+export const ensureModel = (history: Exchange[] = []): Promise<void> => {
   modelLoading ??= prepareStores()
     .then(loadModel)
-    .then(warm)
+    .then(() => warm(history))
     .finally(() => {
       modelLoading = null;
     });

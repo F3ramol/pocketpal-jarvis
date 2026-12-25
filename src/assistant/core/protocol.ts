@@ -34,9 +34,29 @@ export type AndroidAction =
   | {acao: 'ler_tela'}
   | {acao: 'sistema'; comando: SystemCommand; valor?: string};
 
-export type JarvisAction = AndroidAction | {acao: 'responder'; texto: string};
+export type NoteAction =
+  | {acao: 'anotar'; texto: string}
+  | {acao: 'guardar'; texto: string}
+  | {acao: 'apagar_nota'; numero: string};
+
+export type JarvisAction =
+  | AndroidAction
+  | NoteAction
+  | {acao: 'responder'; texto: string};
+
+export const isNoteAction = (action: JarvisAction): action is NoteAction =>
+  action.acao === 'anotar' ||
+  action.acao === 'guardar' ||
+  action.acao === 'apagar_nota';
+
+export const isAndroidAction = (
+  action: JarvisAction | null,
+): action is AndroidAction =>
+  action !== null && action.acao !== 'responder' && !isNoteAction(action);
 
 const text = {type: 'string'};
+/** Short, or a small model would write instead of working. */
+const note = {type: 'string', maxLength: 160};
 
 const variant = (
   acao: string,
@@ -49,27 +69,38 @@ const variant = (
   additionalProperties: false,
 });
 
+/** A step on the phone, which may leave a note at no extra turn. */
+const step: typeof variant = (
+  acao,
+  properties = {},
+  required = Object.keys(properties),
+) => variant(acao, {...properties, nota: note}, required);
+
 /**
  * llama.cpp turns this into a grammar, so even a small model can only write a
  * valid action. "acao" is first, which lets an answer be spoken as it streams.
  */
-export const ACTION_SCHEMA = {
+export const actionSchema = (recipes: object[] = []) => ({
   oneOf: [
     variant('responder', {texto: text}),
-    variant('abrir_app', {app: text}),
-    variant('abrir_site', {url: text}),
-    variant('tocar', {alvo: text}),
-    variant('digitar', {texto: text, alvo: text}, ['texto']),
-    variant('enter'),
-    variant('rolar', {direcao: {enum: ['baixo', 'cima']}}),
-    variant('voltar'),
-    variant('inicio'),
-    variant('ler_tela'),
-    variant('sistema', {comando: {enum: [...SYSTEM_COMMANDS]}, valor: text}, [
+    ...recipes,
+    step('abrir_app', {app: text}),
+    step('abrir_site', {url: text}),
+    step('tocar', {alvo: text}),
+    step('digitar', {texto: text, alvo: text}, ['texto']),
+    variant('anotar', {texto: note}),
+    variant('guardar', {texto: note}),
+    variant('apagar_nota', {numero: text}),
+    step('enter'),
+    step('rolar', {direcao: {enum: ['baixo', 'cima']}}),
+    step('voltar'),
+    step('inicio'),
+    step('ler_tela'),
+    step('sistema', {comando: {enum: [...SYSTEM_COMMANDS]}, valor: text}, [
       'comando',
     ]),
   ],
-};
+});
 
 const stripThinking = (raw: string): string =>
   raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
@@ -106,6 +137,16 @@ const str = (value: unknown): string =>
     ? String(value).trim()
     : '';
 
+/** The note that came along with a step. */
+export const parseNote = (raw: string): string => {
+  const json = firstObject(raw);
+  try {
+    return json ? str((JSON.parse(json) as Record<string, unknown>).nota) : '';
+  } catch {
+    return '';
+  }
+};
+
 const toAction = (o: Record<string, unknown>): JarvisAction | null => {
   const acao = str(o.acao);
   const needs = <T>(value: string, action: T): T | null =>
@@ -113,6 +154,11 @@ const toAction = (o: Record<string, unknown>): JarvisAction | null => {
   switch (acao) {
     case 'responder':
       return needs(str(o.texto), {acao, texto: str(o.texto)});
+    case 'anotar':
+    case 'guardar':
+      return needs(str(o.texto), {acao, texto: str(o.texto)});
+    case 'apagar_nota':
+      return needs(str(o.numero), {acao, numero: str(o.numero)});
     case 'abrir_app':
       return needs(str(o.app), {acao, app: str(o.app)});
     case 'abrir_site':

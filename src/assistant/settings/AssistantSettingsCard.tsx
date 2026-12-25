@@ -6,20 +6,26 @@ import {
   Button,
   Card,
   Divider,
+  RadioButton,
   SegmentedButtons,
   Switch,
   Text,
   TextInput,
 } from 'react-native-paper';
 
-import {asrStore, modelStore} from '../../store';
+import {InputSlider} from '../../components/InputSlider';
+import type {Voice} from '../../services/tts';
+import {asrStore, modelStore, ttsStore} from '../../store';
 import {
   ensureMicPermission,
   isMicGranted,
   openMicSettings,
 } from '../../utils/asrMicPermission';
 import {AssistantBridge, type AssistantStatus} from '../native/AssistantBridge';
-import {systemPortugueseVoice} from '../session/voice';
+import {recipeBook} from '../recipes/recipes';
+import {updateRecipes} from '../recipes/update';
+import {startNewChat} from '../session/chat';
+import {playSample, portugueseVoices} from '../session/voice';
 
 import {jarvisSettings} from './jarvisSettings';
 
@@ -71,7 +77,9 @@ const Toggle = ({title, hint, value, onChange}: ToggleProps) => (
 export const AssistantSettingsCard = observer(() => {
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [mic, setMic] = useState(false);
-  const [voiceMissing, setVoiceMissing] = useState(false);
+  const [voices, setVoices] = useState<Voice[] | null>(null);
+  const [people, setPeople] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -82,7 +90,14 @@ export const AssistantSettingsCard = observer(() => {
       ]);
       setStatus(nextStatus);
       setMic(micGranted);
-      setVoiceMissing((await systemPortugueseVoice()) === null);
+      if (Platform.OS === 'android') {
+        setPeople(
+          await PermissionsAndroid.check(
+            PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
+          ),
+        );
+      }
+      setVoices(await portugueseVoices(true));
     } catch (e) {
       setError(errorText(e));
     }
@@ -100,6 +115,7 @@ export const AssistantSettingsCard = observer(() => {
 
   const run = (task: () => Promise<unknown>) => async () => {
     setError(null);
+    setNotice(null);
     try {
       await task();
     } catch (e) {
@@ -113,6 +129,23 @@ export const AssistantSettingsCard = observer(() => {
       await openMicSettings();
     }
   });
+
+  const allowPeople = run(async () => {
+    const {READ_CONTACTS, CALL_PHONE} = PermissionsAndroid.PERMISSIONS;
+    const answers = await PermissionsAndroid.requestMultiple([
+      READ_CONTACTS,
+      CALL_PHONE,
+    ]);
+    if (answers[READ_CONTACTS] === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+      await AssistantBridge.openAppDetails();
+    }
+  });
+
+  const pickVoice = (id: string) =>
+    run(async () => {
+      jarvisSettings.setVoiceId(id);
+      await playSample();
+    })();
 
   const toggleBubble = run(async () => {
     if (status?.bubbleRunning) {
@@ -177,11 +210,18 @@ export const AssistantSettingsCard = observer(() => {
             onPress={refresh}
           />
           <Step
-            done={!voiceMissing}
+            done={voices?.length !== 0}
             title="Voz pt-BR do Android"
             hint="Instale “Português (Brasil)” na conversão de texto em voz do Android."
             action="Abrir vozes do Android"
             onPress={run(AssistantBridge.openVoiceSettings)}
+          />
+          <Step
+            done={people}
+            title="Contatos e ligações"
+            hint="Para mandar mensagem e ligar pelo nome. Os contatos não saem do celular."
+            action="Permitir"
+            onPress={allowPeople}
           />
           <Step
             done={!!status?.batteryUnrestricted}
@@ -227,6 +267,41 @@ export const AssistantSettingsCard = observer(() => {
               A do Android começa a falar mais rápido. A do PocketPal vale se
               for em português (por exemplo, Supertonic).
             </Text>
+            {jarvisSettings.voiceSource === 'system' ? (
+              <RadioButton.Group
+                value={jarvisSettings.voiceId ?? voices?.[0]?.id ?? ''}
+                onValueChange={pickVoice}>
+                {(voices ?? []).map(voice => (
+                  <RadioButton.Item
+                    key={voice.id}
+                    value={voice.id}
+                    label={
+                      voice.requiresNetwork
+                        ? `${voice.name} (usa internet)`
+                        : voice.name
+                    }
+                  />
+                ))}
+              </RadioButton.Group>
+            ) : (
+              <Button mode="outlined" onPress={() => ttsStore.openSetupSheet()}>
+                Escolher ou baixar voz
+              </Button>
+            )}
+            <InputSlider
+              label="Velocidade da fala"
+              labelVariant="titleSmall"
+              value={jarvisSettings.speechRate}
+              onValueChange={jarvisSettings.setSpeechRate}
+              min={0.5}
+              max={2}
+              step={0.05}
+              precision={2}
+              unit="x"
+            />
+            <Button mode="outlined" onPress={run(playSample)}>
+              Ouvir
+            </Button>
           </View>
           <TextInput
             mode="outlined"
@@ -235,6 +310,57 @@ export const AssistantSettingsCard = observer(() => {
             defaultValue={jarvisSettings.customWords}
             onChangeText={jarvisSettings.setCustomWords}
           />
+          <View style={{gap: 6}}>
+            <Text variant="titleSmall">Conversa</Text>
+            <Text variant="bodySmall">
+              O que você fala fica no chat “Jarvis (voz)”, na lista de
+              conversas. Ele lembra das últimas mensagens do dia.
+            </Text>
+            <Button
+              mode="outlined"
+              disabled={!jarvisSettings.chatId}
+              onPress={run(async () => {
+                await startNewChat();
+                setNotice('A próxima fala começa uma conversa nova.');
+              })}>
+              Começar conversa nova
+            </Button>
+          </View>
+          <View style={{gap: 6}}>
+            <Text variant="titleSmall">Bloco de notas</Text>
+            <Text variant="bodySmall">
+              O que ele guarda e consulta em qualquer pedido, uma nota por
+              linha. Diga “anota que...” ou escreva aqui. Não guarde senhas.
+            </Text>
+            <TextInput
+              mode="outlined"
+              multiline
+              value={jarvisSettings.keptNotes}
+              onChangeText={jarvisSettings.setKeptNotes}
+            />
+          </View>
+          <View style={{gap: 6}}>
+            <Text variant="titleSmall">Tarefas prontas</Text>
+            <Text variant="bodySmall">
+              {recipeBook()
+                .receitas.map(recipe => recipe.descricao)
+                .join(', ')}
+              .
+            </Text>
+            <Button
+              mode="outlined"
+              onPress={run(async () => {
+                const newer = await updateRecipes();
+                setNotice(
+                  newer
+                    ? 'Tarefas atualizadas.'
+                    : 'Você já tem as tarefas mais novas.',
+                );
+              })}>
+              Buscar tarefas novas
+            </Button>
+          </View>
+          {notice ? <Text>{notice}</Text> : null}
           <Toggle
             title="Deixar tudo carregado"
             hint="Responde mais rápido, mas ocupa memória enquanto o botão estiver ligado."
@@ -247,6 +373,12 @@ export const AssistantSettingsCard = observer(() => {
             value={jarvisSettings.continuous}
             onChange={jarvisSettings.setContinuous}
           />
+          {jarvisSettings.lastCost ? (
+            <View style={{gap: 6}}>
+              <Text variant="titleSmall">Tempo do último pedido</Text>
+              <Text variant="bodySmall">{jarvisSettings.lastCost}</Text>
+            </View>
+          ) : null}
         </View>
       </Card.Content>
     </Card>

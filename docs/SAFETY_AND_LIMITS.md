@@ -12,7 +12,16 @@ No chat escrito não há como confirmar por voz, então as ações do meio tamb�
 
 A regra olha o texto do botão. Um botão sem nome, só com desenho ou com um nome incomum pode escapar dela. Não use o Jarvis dentro de apps de banco.
 
+## Tarefas prontas
+
+- Enviar e ligar sempre perguntam antes, com o nome completo do contato. Um arquivo de tarefas que não pergunte é recusado inteiro.
+- **Buscar tarefas novas** baixa `receitas.json` da `main` deste repositório. Quem puder escrever ali muda o que o Jarvis faz: não dê esse acesso a outras pessoas.
+- Se a confirmação do envio falhar, ele avisa e não tenta de novo, para não mandar em dobro.
+
 ## Privacidade
+
+- As notas guardadas ficam no celular, sem senha. Só um pedido seu cria ou apaga uma; um texto na tela não consegue.
+- Os contatos são lidos no celular, para achar o número. A conversa por voz fica salva no PocketPal até você apagar o chat.
 
 - A leitura usa a Acessibilidade do Android, só durante uma tarefa. Não há captura contínua de tela.
 - Senhas não são lidas. Números em textos que falam de código de verificação são escondidos do modelo.

@@ -173,6 +173,29 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
     fun openUrl(url: String, promise: Promise) = run(promise, "URL") { phone.openUrl(url) }
 
     @ReactMethod
+    fun openUrlIn(url: String, packageName: String?, promise: Promise) =
+        run(promise, "URL") { phone.openUrl(url, packageName) }
+
+    @ReactMethod
+    fun playMusic(query: String, packageName: String, promise: Promise) =
+        run(promise, "MUSIC") { phone.playMusic(query, packageName) }
+
+    @ReactMethod
+    fun call(number: String, promise: Promise) = run(promise, "CALL") { phone.call(number) }
+
+    @ReactMethod
+    fun listContacts(promise: Promise) = run(promise, "CONTACTS") {
+        val contacts = Arguments.createArray()
+        phone.contacts().forEach { (name, number) ->
+            contacts.pushMap(Arguments.createMap().also {
+                it.putString("name", name)
+                it.putString("number", number)
+            })
+        }
+        contacts
+    }
+
+    @ReactMethod
     fun systemCommand(name: String, value: String?, promise: Promise) =
         run(promise, "SYSTEM") { ActionResult.of(phone.run(name, value)).toMap() }
 

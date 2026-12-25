@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION_SUFFIX = '-jarvis.2'
+VERSION_SUFFIX = '-jarvis.3'
 WHISPER_FILE = 'cpp/jsi/RNWhisperJSI.cpp'
 WHISPER_HUNK = '''diff --git a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp b/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
 --- a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
@@ -54,6 +54,16 @@ class Source:
     def add_import(self, line: str, after: str) -> None:
         if line not in self.text:
             self.replace(after, f'{after}\n{line}')
+
+
+def patch_speech(root: Path) -> None:
+    # The speech library already takes it; PocketPal's own type leaves it out.
+    with Source(root, 'src/services/tts/types.ts') as s:
+        s.replace('''export interface StreamOptions {
+''', '''export interface StreamOptions {
+  /** Speech rate, 1 being normal. Without it Android speaks at half speed. */
+  speed?: number;
+''')
 
 
 def patch_entry(root: Path) -> None:
@@ -217,7 +227,7 @@ def patch_gradle(root: Path) -> None:
 
 def main() -> None:
     root = Path(sys.argv[1])
-    for step in (patch_entry, patch_model_store, patch_speech_stores,
+    for step in (patch_entry, patch_speech, patch_model_store, patch_speech_stores,
                  patch_voice_mode, patch_whisper, patch_gradle):
         step(root)
     print('v2 aplicada: sessão em segundo plano, aviso de memória único e voz em português.')
