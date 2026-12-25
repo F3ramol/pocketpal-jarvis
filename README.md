@@ -1,24 +1,53 @@
-# PocketPal Assistant: Jarvis local para Android
+# PocketPal Jarvis: assistente de voz local para Android
 
-Integração Android para o PocketPal oficial. Reutiliza os motores que já existem no app em vez de instalar uma coleção de aplicativos separados.
+Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo com modelos que você baixa e escolhe no PocketPal. Este repositório é um pacote aplicado sobre o [PocketPal oficial](https://github.com/a-ghorbani/pocketpal-ai).
 
-## O que esta versão adiciona
+## Novidades da v2
 
-- **Modelo local:** continua usando o `llama.rn`/`llama.cpp` e os modelos GGUF gerenciados pelo PocketPal.
-- **Voz local:** reaproveita o modo de voz, Whisper/`whisper.rn` e os motores TTS já integrados ao PocketPal.
-- **Botão flutuante:** bolha Android arrastável, mantida por um foreground service. Tocar nela chama o modo de voz existente.
-- **Controle Android:** `AccessibilityService` para ler a árvore acessível, abrir apps, tocar em elementos, preencher campos, rolar e voltar.
-- **Agente em JSON:** extensão do `AgentRunner` que aceita uma ação JSON em texto quando o modelo não gera `tool_calls` nativos. Não depende de function calling nativo.
-- **Verificação de estado:** depois de cada ação, a ferramenta devolve uma nova leitura da tela para o próximo passo.
-- **Configurações:** cartão integrado à tela de configurações do PocketPal para conceder acessibilidade e permissão de sobreposição.
-- **Interface local:** a tela de Pals mostra somente assistentes locais; remove da navegação principal o catálogo PalsHub, autenticação, compras e sincronização.
-- **Sem ferramentas web:** Web Search e Read URL deixam de ser registrados como ferramentas disponíveis ao modelo.
-- **Build remoto:** GitHub Actions compila o APK sem precisar de Android Studio no celular.
-- **Modo offline:** o build desativa PalsHub, autenticação e recursos online opcionais; o Jarvis não usa LLM em nuvem nem busca web.
+| Pedido | Como ficou |
+|---|---|
+| Português com nomes em inglês | O reconhecimento fica fixo em português e recebe a lista dos seus apps. "Uatizap" vira WhatsApp. Dá para somar palavras suas nas configurações. |
+| Demora para começar a falar | O microfone abre no toque e os modelos carregam enquanto você fala. A voz começa na primeira frase, sem esperar a resposta inteira. Ordens simples ("abre o YouTube", "liga a lanterna") nem passam pelo modelo. |
+| Voz pt-BR | Usa a voz brasileira do Android. Também aceita uma voz do PocketPal que fale português, como o Supertonic. |
+| Aviso de pouca memória | Aparece uma vez. Depois de aceito, não volta. |
+| Controle do Android | Refeito: ele recebe a tela como lista numerada e toca pelo número. Quando o app não aceita o toque normal, faz o gesto na tela. |
+| Botão e "island" | Botão animado que muda de cor, e uma pílula no topo: "Estou escutando", "Entendendo", "Tocando em Enviar", "Falando"... |
+| App fechado | Escuta, pensa, age e fala sem o PocketPal na tela. |
 
-## O que não foi duplicado
+## Compilar sem PC
 
-Não adiciona outro motor LLM, ASR ou TTS. Não adiciona servidor HTTP, MCP, fallback de nuvem, marketplace ou motor de OCR. O OCR pode ser avaliado depois se algum app não expuser sua interface à Acessibilidade.
+1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v2`.
+3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
+
+O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.
+
+## Primeira configuração
+
+1. Em **Modelos**, baixe ou importe (`+` → **Add Local Model**) um GGUF.
+2. Em **Configurações**, baixe o reconhecimento de voz (Whisper). O Small entende melhor nomes em inglês; o Base é mais rápido.
+3. No cartão **Jarvis**, na mesma tela, siga os passos pendentes. Eles somem quando ficam prontos.
+4. Toque para ligar o botão flutuante. Pode fechar o PocketPal.
+
+No Android 13 ou mais novo, a Acessibilidade pode aparecer como "configuração restrita" para apps instalados por APK. Abra os detalhes do app, toque em ⋮ e em **Permitir configurações restritas**, e volte.
+
+## Como usar
+
+- **Toque no botão:** ele escuta. Ele percebe quando você termina; tocar de novo encerra antes.
+- **Toque enquanto ele fala:** ele para e escuta de novo.
+- **Toque enquanto ele age, ou no ✕ da island:** cancela.
+- **Segure e arraste:** muda o botão de lugar.
+
+Exemplos: "abre o WhatsApp e manda oi pra Ana", "pesquisa lofi no YouTube", "me acorda às 7 e meia", "coloca um timer de 5 minutos", "clica em Entrar", "quem escreveu Dom Casmurro?".
+
+Antes de enviar, publicar, apagar ou confirmar ele pergunta, e só segue com um "sim" falado ou tocado. Pagamentos, compras e senhas ficam sempre com você. Detalhes em [docs/SAFETY_AND_LIMITS.md](docs/SAFETY_AND_LIMITS.md).
+
+## Limites
+
+- Tarefas com vários passos dependem do modelo. Um modelo pequeno erra mais; use o maior que rodar bem no seu celular.
+- Jogos, vídeos e telas protegidas não mostram seu conteúdo ao Android, então ele não consegue ler nem tocar neles.
+- Com **Deixar tudo carregado** ligado, os modelos ocupam memória enquanto o botão estiver ativo. Se o celular fechar o app, desligue essa opção.
+- O estado dos testes está em [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Aplicar ao PocketPal
 
@@ -27,38 +56,7 @@ git clone https://github.com/a-ghorbani/pocketpal-ai.git
 ./scripts/apply-pocketpal-patch.sh ./pocketpal-ai
 ```
 
-O script copia os componentes nativos e integra o Talent, o cartão de permissões, a bolha e o protocolo JSON ao código existente. Ele pode ser executado novamente sem duplicar os registros.
-
-## Compilar sem PC
-
-1. Coloque o conteúdo deste projeto em um repositório GitHub seu (pode ser um repositório vazio).
-2. Abra a aba **Actions** desse repositório.
-3. Execute **Build PocketPal Assistant APK**.
-4. Aguarde o job terminar e baixe o artefato `pocketpal-assistant-prod-debug`.
-5. Instale o APK no Android.
-
-O workflow baixa o PocketPal oficial, aplica o patch, instala as dependências e compila `assembleProdDebug`. O APK recebe o identificador `com.pocketpalai.jarvis`, então pode ser instalado ao lado do PocketPal da Play Store sem substituí-lo.
-
-## Primeira configuração no celular
-
-1. Mantenha o PocketPal original instalado e instale o APK Jarvis ao lado dele.
-2. Atenção: o Jarvis é outro aplicativo e não herda os arquivos privados nem as conversas do PocketPal original. Isso inclui GGUFs e modelos baixados de ASR/TTS. Se esses arquivos também estiverem em Downloads/armazenamento compartilhado, importe-os no Jarvis. Se existirem somente dentro do armazenamento privado do PocketPal original, será necessário obter outra cópia ou baixá-los novamente. Não desinstale o PocketPal original.
-3. Para importar o GGUF, abra Modelos → botão `+` → **Add Local Model** e selecione o arquivo.
-4. Entre em Configurações → Jarvis local.
-5. Conceda a permissão do botão flutuante e inicie a bolha.
-6. Abra as configurações de Acessibilidade do Android e ative **Assistente Jarvis**.
-7. Toque em **Criar Jarvis local** para criar o Jarvis pré-configurado. O Talent `Controle do Android` já vem selecionado; escolha o GGUF local.
-8. Teste primeiro tarefas simples, como abrir o Firefox e visitar um site público.
-
-## Limitações conhecidas
-
-- A Acessibilidade só controla o que o aplicativo expõe na árvore acessível. Jogos, telas seguras, alguns WebViews, canvas e interfaces personalizadas podem não fornecer elementos utilizáveis.
-- O agente não envia mensagens, publica, compra, paga, transfere, exclui, cancela nem confirma ações sensíveis. Essas ações ficam para o usuário.
-- O botão flutuante precisa da permissão de sobreposição. O controle de apps precisa do serviço de Acessibilidade ativo.
-- O modo JSON é uma extensão do loop existente, mas o comportamento real do Qwen 3.5 4B precisa ser testado no telefone. Modelos podem ignorar instruções ou produzir JSON inválido.
-- O build ainda precisa passar pela primeira compilação real. Não afirmamos que o Kotlin/Gradle já foi validado num dispositivo.
-- O APK é separado do PocketPal da Play Store para preservar os dados originais. O modelo e as conversas não são migrados automaticamente entre os dois aplicativos.
-- A inferência, ASR e TTS são locais. Se precisar obter um GGUF ou arquivos de voz, baixe-os separadamente antes e importe-os; o app Jarvis é compilado em modo offline. Não existe fallback de LLM em nuvem nem ferramenta de busca web no Pal.
+O script copia os componentes nativos e integra as partes em TypeScript ao código existente. Ele pode ser executado novamente sem duplicar os registros.
 
 ## Licença
 

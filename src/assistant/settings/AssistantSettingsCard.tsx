@@ -1,99 +1,254 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {AppState, View} from 'react-native';
-import {Button, Card, Text} from 'react-native-paper';
-import {AssistantBridge} from '../native/AssistantBridge';
+import {AppState, PermissionsAndroid, Platform, View} from 'react-native';
 
-/** Settings card embedded in PocketPal's existing Android Settings screen. */
-export function AssistantSettingsCard() {
-  const [overlay, setOverlay] = useState(false);
-  const [accessibility, setAccessibility] = useState(false);
-  const [busy, setBusy] = useState(false);
+import {observer} from 'mobx-react';
+import {
+  Button,
+  Card,
+  Divider,
+  SegmentedButtons,
+  Switch,
+  Text,
+  TextInput,
+} from 'react-native-paper';
+
+import {asrStore, modelStore} from '../../store';
+import {
+  ensureMicPermission,
+  isMicGranted,
+  openMicSettings,
+} from '../../utils/asrMicPermission';
+import {AssistantBridge, type AssistantStatus} from '../native/AssistantBridge';
+import {systemPortugueseVoice} from '../session/voice';
+
+import {jarvisSettings} from './jarvisSettings';
+
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+interface StepProps {
+  done: boolean;
+  title: string;
+  hint: string;
+  action: string;
+  onPress: () => void;
+}
+
+const Step = ({done, title, hint, action, onPress}: StepProps) => (
+  <View style={{gap: 4}}>
+    <Text variant="titleSmall">
+      {done ? '✓' : '○'} {title}
+    </Text>
+    {done ? null : (
+      <>
+        <Text variant="bodySmall">{hint}</Text>
+        <Button mode="outlined" onPress={onPress}>
+          {action}
+        </Button>
+      </>
+    )}
+  </View>
+);
+
+interface ToggleProps {
+  title: string;
+  hint: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}
+
+const Toggle = ({title, hint, value, onChange}: ToggleProps) => (
+  <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
+    <View style={{flex: 1}}>
+      <Text variant="titleSmall">{title}</Text>
+      <Text variant="bodySmall">{hint}</Text>
+    </View>
+    <Switch value={value} onValueChange={onChange} accessibilityLabel={title} />
+  </View>
+);
+
+/** Jarvis setup, embedded in PocketPal's Settings screen. */
+export const AssistantSettingsCard = observer(() => {
+  const [status, setStatus] = useState<AssistantStatus | null>(null);
+  const [mic, setMic] = useState(false);
+  const [voiceMissing, setVoiceMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const [canOverlay, isConnected] = await Promise.all([
-        AssistantBridge.canDrawOverlays(),
-        AssistantBridge.isAccessibilityEnabled(),
+      const [nextStatus, micGranted] = await Promise.all([
+        AssistantBridge.getStatus(),
+        isMicGranted(),
       ]);
-      setOverlay(canOverlay);
-      setAccessibility(isConnected);
-      setError(null);
+      setStatus(nextStatus);
+      setMic(micGranted);
+      setVoiceMissing((await systemPortugueseVoice()) === null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   }, []);
 
   useEffect(() => {
-    void refresh();
+    refresh();
     const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') void refresh();
+      if (state === 'active') {
+        refresh();
+      }
     });
     return () => subscription.remove();
   }, [refresh]);
 
-  const enableOverlay = async () => {
-    setBusy(true);
+  const run = (task: () => Promise<unknown>) => async () => {
     setError(null);
     try {
-      if (!overlay) {
-        await AssistantBridge.openOverlayPermissionSettings();
-      } else {
-        await AssistantBridge.startFloatingButton();
-      }
+      await task();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-      await refresh();
+      setError(errorText(e));
     }
+    await refresh();
   };
 
-  const stopOverlay = async () => {
-    setBusy(true);
-    try {
+  const allowMic = run(async () => {
+    if ((await ensureMicPermission()) === 'blocked') {
+      await openMicSettings();
+    }
+  });
+
+  const toggleBubble = run(async () => {
+    if (status?.bubbleRunning) {
       await AssistantBridge.stopFloatingButton();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
+      return;
     }
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+      // Without it the island still works; only the notification is hidden.
+      await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+      );
+    }
+    await AssistantBridge.startFloatingButton();
+  });
+
+  const models = modelStore.availableModels;
+  const chosen = models.find(m => m.id === jarvisSettings.modelId);
+  const nextModel = () => {
+    const order = [null, ...models.map(m => m.id)];
+    const at = order.indexOf(chosen?.id ?? null);
+    jarvisSettings.setModelId(order[(at + 1) % order.length] ?? null);
   };
 
-  const enableAccessibility = async () => {
-    try {
-      await AssistantBridge.openAccessibilitySettings();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
+  const canStart = !!status?.overlayPermission && mic;
 
   return (
     <Card elevation={0} style={{marginBottom: 12}}>
-      <Card.Title title="Jarvis local" subtitle="Voz e controle do Android" />
+      <Card.Title title="Jarvis" subtitle="Assistente por voz no Android" />
       <Card.Content>
-        <View style={{gap: 8}}>
-          <Text>
-            Sobreposição: {overlay ? 'permissão concedida' : 'precisa de permissão'}
-          </Text>
-          <Button mode="outlined" loading={busy} disabled={busy} onPress={enableOverlay}>
-            {overlay ? 'Iniciar botão flutuante' : 'Permitir botão flutuante'}
-          </Button>
-          <Button mode="text" disabled={busy} onPress={stopOverlay}>
-            Desativar botão flutuante
-          </Button>
-          <Text>
-            Acessibilidade: {accessibility ? 'serviço conectado' : 'não conectado'}
-          </Text>
-          <Button mode="outlined" onPress={enableAccessibility}>
-            Abrir configurações de acessibilidade
-          </Button>
-          <Button mode="text" onPress={() => void refresh()}>
-            Atualizar permissões
+        <View style={{gap: 14}}>
+          <Step
+            done={mic}
+            title="Microfone"
+            hint="Para o Jarvis ouvir você."
+            action="Permitir microfone"
+            onPress={allowMic}
+          />
+          <Step
+            done={!!status?.overlayPermission}
+            title="Aparecer sobre outros apps"
+            hint="Para o botão flutuante e a ilha de status."
+            action="Permitir"
+            onPress={run(AssistantBridge.openOverlayPermissionSettings)}
+          />
+          <Step
+            done={!!status?.accessibility}
+            title="Acessibilidade (controlar a tela)"
+            hint="Ative “Assistente Jarvis”. Se o Android disser “configuração restrita”, abra os detalhes do app, toque em ⋮ e em “Permitir configurações restritas”, e volte aqui."
+            action="Abrir acessibilidade"
+            onPress={run(AssistantBridge.openAccessibilitySettings)}
+          />
+          {status && !status.accessibility ? (
+            <Button mode="text" onPress={run(AssistantBridge.openAppDetails)}>
+              Detalhes do app (configurações restritas)
+            </Button>
+          ) : null}
+          <Step
+            done={asrStore.isSelectedTierReady}
+            title="Reconhecimento de voz (Whisper)"
+            hint="Baixe em “Entrada por voz”, nesta tela. O Small entende melhor português com nomes em inglês; o Base é mais rápido."
+            action="Atualizar"
+            onPress={refresh}
+          />
+          <Step
+            done={!voiceMissing}
+            title="Voz pt-BR do Android"
+            hint="Instale “Português (Brasil)” na conversão de texto em voz do Android."
+            action="Abrir vozes do Android"
+            onPress={run(AssistantBridge.openVoiceSettings)}
+          />
+          <Step
+            done={!!status?.batteryUnrestricted}
+            title="Bateria sem restrições"
+            hint="Evita que o Android feche o Jarvis em segundo plano."
+            action="Abrir bateria"
+            onPress={run(AssistantBridge.openBatterySettings)}
+          />
+
+          <Button
+            mode="contained"
+            disabled={!canStart && !status?.bubbleRunning}
+            onPress={toggleBubble}>
+            {status?.bubbleRunning
+              ? 'Desligar botão flutuante'
+              : 'Ligar botão flutuante'}
           </Button>
           {error ? <Text>{error}</Text> : null}
+
+          <Divider />
+
+          <View style={{gap: 6}}>
+            <Text variant="titleSmall">Modelo</Text>
+            <Button mode="outlined" onPress={nextModel}>
+              {chosen?.name ?? 'O mesmo do PocketPal'}
+            </Button>
+          </View>
+          <View style={{gap: 6}}>
+            <Text variant="titleSmall">Voz</Text>
+            <SegmentedButtons
+              value={jarvisSettings.voiceSource}
+              onValueChange={value =>
+                jarvisSettings.setVoiceSource(
+                  value === 'app' ? 'app' : 'system',
+                )
+              }
+              buttons={[
+                {value: 'system', label: 'Android pt-BR'},
+                {value: 'app', label: 'Do PocketPal'},
+              ]}
+            />
+            <Text variant="bodySmall">
+              A do Android começa a falar mais rápido. A do PocketPal vale se
+              for em português (por exemplo, Supertonic).
+            </Text>
+          </View>
+          <TextInput
+            mode="outlined"
+            label="Palavras que ele deve reconhecer"
+            placeholder="Obsidian, Home Assistant, Kubernetes"
+            defaultValue={jarvisSettings.customWords}
+            onChangeText={jarvisSettings.setCustomWords}
+          />
+          <Toggle
+            title="Deixar tudo carregado"
+            hint="Responde mais rápido, mas ocupa memória enquanto o botão estiver ligado."
+            value={jarvisSettings.keepLoaded}
+            onChange={jarvisSettings.setKeepLoaded}
+          />
+          <Toggle
+            title="Conversa contínua"
+            hint="Continua escutando depois de cada resposta."
+            value={jarvisSettings.continuous}
+            onChange={jarvisSettings.setContinuous}
+          />
         </View>
       </Card.Content>
     </Card>
   );
-}
+});

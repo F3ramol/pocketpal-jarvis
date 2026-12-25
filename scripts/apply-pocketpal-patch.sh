@@ -9,19 +9,16 @@ if [[ ! -f "$TARGET/package.json" || ! -f "$TARGET/android/app/src/main/AndroidM
 fi
 
 mkdir -p \
-  "$TARGET/android/app/src/main/java/com/pocketpal/assistant" \
-  "$TARGET/android/app/src/main/res/xml" \
-  "$TARGET/src/assistant/native" \
-  "$TARGET/src/assistant/settings" \
-  "$TARGET/src/services/talents" \
-  "$TARGET/src/screens/PalsScreen"
+  "$TARGET/android/app/src/main/java/com/pocketpal" \
+  "$TARGET/android/app/src/main/res/xml"
 
-cp -R "$PATCH_ROOT/android/app/src/main/java/com/pocketpal/assistant/"* \
-  "$TARGET/android/app/src/main/java/com/pocketpal/assistant/"
+# Replaced whole, so a file dropped from this package does not linger there.
+rm -rf "$TARGET/android/app/src/main/java/com/pocketpal/assistant" "$TARGET/src/assistant"
+cp -R "$PATCH_ROOT/android/app/src/main/java/com/pocketpal/assistant" \
+  "$TARGET/android/app/src/main/java/com/pocketpal/"
 cp "$PATCH_ROOT/android/app/src/main/res/xml/assistant_accessibility_service.xml" \
   "$TARGET/android/app/src/main/res/xml/"
-cp "$PATCH_ROOT/src/assistant/native/AssistantBridge.ts" "$TARGET/src/assistant/native/"
-cp "$PATCH_ROOT/src/assistant/settings/AssistantSettingsCard.tsx" "$TARGET/src/assistant/settings/"
+cp -R "$PATCH_ROOT/src/assistant" "$TARGET/src/"
 cp "$PATCH_ROOT/src/services/talents/AndroidControlEngine.ts" "$TARGET/src/services/talents/"
 cp "$PATCH_ROOT/src/screens/PalsScreen/PalsScreen.local.tsx" "$TARGET/src/screens/PalsScreen/PalsScreen.tsx"
 
@@ -86,8 +83,13 @@ for permission in (
     'android.permission.SYSTEM_ALERT_WINDOW',
     'android.permission.FOREGROUND_SERVICE',
     'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+    'android.permission.FOREGROUND_SERVICE_MICROPHONE',
+    'android.permission.WAKE_LOCK',
+    'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+    'android.permission.POST_PROMOTED_NOTIFICATIONS',
+    'com.android.alarm.permission.SET_ALARM',
 ):
-    if permission not in s:
+    if f'"{permission}"' not in s:
         i = s.find('>')
         s = s[:i + 1] + f'\n    <uses-permission android:name="{permission}" />' + s[i + 1:]
 
@@ -96,6 +98,9 @@ launcher_query = '''
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>'''
 if query_block:
     if 'android.intent.action.MAIN' not in query_block.group(1) or 'android.intent.category.LAUNCHER' not in query_block.group(1):
@@ -109,7 +114,7 @@ else:
 services = '''
         <service
             android:name="com.pocketpal.assistant.overlay.AssistantOverlayService"
-            android:foregroundServiceType="specialUse"
+            android:foregroundServiceType="specialUse|microphone"
             android:exported="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -137,8 +142,8 @@ p.write_text(s)
 p = root / 'android/app/build.gradle'
 s = p.read_text()
 s = s.replace(
-    'apply plugin: "com.google.gms.google-services"',
-    'if (file("google-services.json").exists()) apply plugin: "com.google.gms.google-services"'
+    '\napply plugin: "com.google.gms.google-services"',
+    '\nif (file("google-services.json").exists()) apply plugin: "com.google.gms.google-services"'
 )
 if 'applicationIdSuffix ".jarvis"' not in s:
     pattern = r'(prod\s*\{\s*dimension "distribution"\s*)'
@@ -155,7 +160,7 @@ if not p.exists():
 s = p.read_text()
 if 'assistant_accessibility_description' not in s:
     s = s.replace('</resources>',
-        '    <string name="assistant_accessibility_description">Permite ao assistente ler elementos acessíveis da tela e executar ações solicitadas.</string>\n</resources>', 1)
+        '    <string name="assistant_accessibility_description">Permite ao Jarvis ler a tela e tocar, digitar e rolar quando você pede. Tudo é feito no próprio celular; senhas nunca são lidas.</string>\n</resources>', 1)
 s = re.sub(r'<string name="app_name">[\s\S]*?</string>', '<string name="app_name">PocketPal Jarvis</string>', s, count=1)
 p.write_text(s)
 
@@ -455,53 +460,9 @@ if '<AssistantSettingsCard />' not in s:
         raise SystemExit('ScrollView anchor not found in SettingsScreen')
 p.write_text(s)
 
-# Route the overlay tap through the same existing PocketPal voice controller.
-p = root / 'src/components/ChatView/ChatView.tsx'
-s = p.read_text()
-focus_anchor = 'const list = React.useRef<FlatList<MessageType.DerivedAny>>(null);'
-if 'const focusInputRef = React.useRef' not in s:
-    if focus_anchor not in s:
-        raise SystemExit('ChatView list ref anchor not found')
-    s = s.replace(focus_anchor, focus_anchor + '\n    const focusInputRef = React.useRef<() => void>(() => {});', 1)
-
-voice_anchor = '''                      ((focusInput: () => void) => {
-                        Keyboard.dismiss();'''
-voice_replacement = '''                      ((focusInput: () => void) => {
-                        focusInputRef.current = focusInput;
-                        Keyboard.dismiss();'''
-if 'focusInputRef.current = focusInput;' not in s:
-    if voice_anchor not in s:
-        raise SystemExit('ChatView onVoicePress anchor not found')
-    s = s.replace(voice_anchor, voice_replacement, 1)
-
-imp = "import {AssistantBridge} from '../../assistant/native/AssistantBridge';"
-if imp not in s:
-    anchor = "import {hasVideoCapability} from '../../utils/pal-capabilities';"
-    if anchor not in s:
-        raise SystemExit('Import anchor not found in ChatView')
-    s = s.replace(anchor, anchor + '\n' + imp, 1)
-if 'AssistantBridge.onOverlayActivated' not in s:
-    anchor = 'const [isPickerVisible, setIsPickerVisible] = React.useState(false);'
-    effect = '''
-
-    // The floating Android bubble enters PocketPal's existing voice mode.
-    React.useEffect(() => {
-      if (Platform.OS !== 'android' || !onVoiceModePress) return;
-      const subscription = AssistantBridge.onOverlayActivated(() => {
-        Keyboard.dismiss();
-        onVoiceModePress({
-          openModelPicker: () => setIsPickerVisible(true),
-          focusInput: () => focusInputRef.current(),
-        });
-      });
-      return () => subscription.remove();
-    }, [onVoiceModePress]);'''
-    if 'const [isPickerVisible, setIsPickerVisible]' not in s:
-        raise SystemExit('Picker state anchor not found in ChatView')
-    s = s.replace(anchor, anchor + effect, 1)
-p.write_text(s)
-
-print('Integração aplicada: Accessibility, overlay, TalentRegistry, Settings e VoiceMode existente.')
+print('Integração aplicada: acessibilidade, bolha, ferramentas e configurações.')
 PY
+
+python3 "$PATCH_ROOT/scripts/patch_v2.py" "$TARGET"
 
 echo "Patch aplicado em: $TARGET"

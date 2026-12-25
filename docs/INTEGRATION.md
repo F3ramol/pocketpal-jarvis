@@ -1,33 +1,31 @@
 # Integração técnica com o PocketPal
 
-A integração foi alinhada à estrutura pública atual de `a-ghorbani/pocketpal-ai` consultada em 24/12/2026. O workflow baixa o repositório oficial no momento da compilação e aplica as alterações deste pacote.
+Nenhum motor novo: LLM (`llama.rn`), reconhecimento (`whisper.rn`) e voz são os do PocketPal.
 
-## Reutilização dos motores existentes
+## Do toque à resposta
 
-| Função | Componente reutilizado |
+1. `AssistantOverlayService` (serviço em primeiro plano, tipos `specialUse|microphone`) recebe o toque no botão.
+2. `AssistantJsTasks` inicia a tarefa `JarvisSession`, e o próprio React Native se o Android o tiver fechado. É uma tarefa *headless*: sem uma ativa, os timers do JavaScript param em segundo plano.
+3. `JarvisSession.ts` abre o microfone na hora. Whisper, modelo e voz carregam em paralelo.
+4. `core/endpoint.ts` percebe o fim da fala comparando com o ruído do ambiente.
+5. `session/recognizer.ts` transcreve em português com uma janela do tamanho da fala, em vez dos 30 s fixos, e corrige nomes de apps.
+6. `core/commands.ts` resolve ordens simples. O resto vai para `session/agent.ts`.
+7. O agente escreve um JSON por passo. Uma gramática do llama.cpp impede formato inválido, então não depende de function calling.
+8. `core/AndroidActions.ts` executa pela ponte Kotlin e devolve a tela nova ao modelo.
+9. `session/voice.ts` fala o texto conforme ele é escrito.
+
+| Pasta | Conteúdo |
 |---|---|
-| GGUF local | `llama.rn` / llama.cpp |
-| Histórico de conversas | Persistência já existente do PocketPal |
-| Loop de agente | `src/services/agent/AgentRunner.ts` |
-| Registro de ferramentas | `src/services/talents/TalentRegistry.ts` |
-| ASR | Whisper / `whisper.rn` já integrado |
-| TTS | Motores TTS já integrados no PocketPal |
-| Modo de voz | `useVoiceMode` e `ChatView` existentes |
-| Interface | React Native e telas atuais do PocketPal |
+| `src/assistant/core` | regras sem React Native: comandos, protocolo, nomes, segurança |
+| `src/assistant/session` | microfone, reconhecimento, agente, voz e a sessão |
+| `src/assistant/settings` | cartão de configurações e o que fica salvo |
+| `android/.../overlay` | botão, island, serviço e tarefas |
+| `android/.../accessibility` | leitura da tela, toque, digitação e rolagem |
+| `android/.../bridge` | ponte com o TypeScript e comandos do sistema |
 
-O projeto não instala um segundo LLM, Whisper, TTS, gravador ou servidor HTTP. O único motor novo é a ponte nativa de controle do Android. A tela Pals é substituída por uma lista local; o registro padrão deixa de oferecer Web Search e Read URL; as telas de autenticação, compras, PalsHub e servidor API local são retiradas dos pontos de entrada.
+As regras do que é sensível existem em `sensitive.ts` e `ScreenText.kt`; `tests/verify-patch.py` confere se são iguais.
 
-## Fluxo de voz e controle
-
-1. O usuário toca na bolha flutuante.
-2. O serviço nativo envia um evento ao React Native.
-3. `ChatView` encaminha o evento para o callback `onVoiceModePress` já usado pelo modo de voz do PocketPal.
-4. PocketPal usa seu ASR local para transcrever a fala e o modelo GGUF selecionado para decidir a próxima ação.
-5. O Talent `android_control` chama a ponte Kotlin/AccessibilityService.
-6. Depois de uma ação, a ferramenta lê novamente a tela e devolve o estado observado ao modelo.
-7. O modelo continua ou responde que terminou.
-
-## Protocolo JSON sem dependência de function calling
+## Controle do Android no chat escrito
 
 O patch estende o `AgentRunner` para aceitar um objeto JSON como resposta textual quando o backend não gerar `tool_calls` nativos. O formato é:
 
@@ -39,25 +37,20 @@ O runner executa a ferramenta autorizada e devolve o resultado como mensagens co
 
 Respostas que começam com `{` ficam temporariamente em buffer. Se não forem um comando JSON válido para um Talent ativo, são mostradas normalmente como texto.
 
-## Aplicação automática
+## O que o patch muda no PocketPal
 
-` scripts/apply-pocketpal-patch.sh `:
-- copia os serviços Kotlin, o bridge TypeScript, o cartão de permissões e o Talent;
-- registra `AssistantReactPackage` no `MainApplication.kt`;
-- mescla permissões, visibilidade de apps e serviços no Manifest existente;
-- registra `AndroidControlEngine` no `TalentRegistry`;
-- adiciona o fallback JSON ao `AgentRunner`;
-- adiciona o cartão de permissões à tela de configurações;
-- conecta a bolha ao modo de voz existente via `ChatView`.
+`scripts/apply-pocketpal-patch.sh` copia os arquivos, registra o pacote nativo, mescla o Manifest, separa o identificador do app e retira da interface o catálogo, a conta, as compras e a busca web. Depois chama `scripts/patch_v2.py`:
 
-O script foi testado duas vezes contra um fixture estrutural do repositório para verificar idempotência e evitar registros duplicados. Isso não equivale a compilar o PocketPal completo.
+- `index.js`: registra as tarefas do Jarvis;
+- `ModelStore`, `ASRStore`, `useVoiceMode`: aviso de memória uma vez só;
+- `TTSStore`, `ASRStore`: não descarregam em segundo plano enquanto o Jarvis precisa deles;
+- modo de voz do app: mesmo reconhecimento do botão, e a voz começa antes;
+- `whisper.rn`: passa a respeitar `audioCtx`, que declarava mas ignorava;
+- Gradle: versão `-jarvis.2` e só arm64.
 
-## Build remoto
+Cada troca exige encontrar o trecho esperado; se o PocketPal mudar, o script para e mostra qual foi.
 
-O workflow `Build PocketPal Assistant APK` baixa o código oficial, aplica o patch, instala as dependências JavaScript e Android, executa `yarn typecheck` e compila `assembleProdDebug`. O APK é publicado como artefato do GitHub Actions.
+## Testes
 
-O primeiro build real ainda precisa validar a compatibilidade exata com Gradle, Kotlin, Android SDK e TypeScript. Atualizações futuras do repositório oficial podem exigir ajustes nos pontos de integração.
-
-## Escopo local
-
-A inferência, ASR e TTS usados pelo Jarvis são locais. A variante substitui a tela Pals por uma lista local, desregistra as ferramentas Web Search/Read URL, remove os pontos de entrada de PalsHub, autenticação, compras e servidor API local, e compila com `ENABLE_PALSHUB_INTEGRATION=false` e `ENABLE_AUTHENTICATION=false`; o modo offline fica ligado; modelos e vozes precisam ser importados de arquivos locais. Os módulos upstream continuam no repositório para preservar compatibilidade de dependências, mas não são expostos pela interface Jarvis. GGUFs e arquivos de voz precisam estar disponíveis localmente; se necessário, podem ser baixados separadamente antes de usar o Jarvis offline.
+- `python3 tests/verify-patch.py`: as partes TypeScript e Kotlin combinam.
+- `yarn jest src/assistant`, no PocketPal com o patch.

@@ -18,6 +18,10 @@ jobs:
       - name: Checkout integration patch
         uses: actions/checkout@v4
 
+      # Lets v2 be installed by uploading one file on the GitHub site.
+      - name: Unpack jarvis-v2.zip, if it was uploaded
+        run: if [ -f jarvis-v2.zip ]; then unzip -oq jarvis-v2.zip; fi
+
       - name: Verify patch package
         run: python3 tests/verify-patch.py
 
@@ -29,7 +33,7 @@ jobs:
           path: pocketpal-ai
 
       - name: Apply assistant integration
-        run: ./scripts/apply-pocketpal-patch.sh "$GITHUB_WORKSPACE/pocketpal-ai"
+        run: bash ./scripts/apply-pocketpal-patch.sh "$GITHUB_WORKSPACE/pocketpal-ai"
 
       - name: Configure local-only build
         working-directory: pocketpal-ai
@@ -101,13 +105,22 @@ jobs:
         working-directory: pocketpal-ai
         run: yarn typecheck
 
+      - name: Jarvis tests
+        working-directory: pocketpal-ai
+        run: yarn jest --coverage=false src/assistant
+
       - name: Build Android APK
         working-directory: pocketpal-ai/android
-        run: ./gradlew assembleProdDebug --no-daemon --build-cache --parallel
+        # Release runs much faster than debug. Without a signing key it is signed
+        # with the project's debug key, as v1 was, so it installs over v1.
+        run: >-
+          ./gradlew assembleProdRelease --no-daemon --build-cache --parallel
+          -PreactNativeArchitectures=arm64-v8a
+          -x lintVitalAnalyzeProdRelease -x lintVitalReportProdRelease -x lintVitalProdRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: pocketpal-assistant-prod-debug
-          path: pocketpal-ai/android/app/build/outputs/apk/prod/debug/*.apk
+          name: pocketpal-jarvis-v2
+          path: pocketpal-ai/android/app/build/outputs/apk/prod/release/*.apk
           if-no-files-found: error

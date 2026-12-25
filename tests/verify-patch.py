@@ -1,30 +1,76 @@
-from pathlib import Path
+"""Checks that need neither PocketPal nor Android: mostly that the two halves
+of Jarvis, TypeScript and Kotlin, agree with each other."""
+import re
 import sys
+from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
+KOTLIN = 'android/app/src/main/java/com/pocketpal/assistant/'
+
+
 def read(path: str) -> str:
     return (root / path).read_text()
 
+
+bridge_ts = read('src/assistant/native/AssistantBridge.ts')
+module = read(KOTLIN + 'bridge/AssistantBridgeModule.kt')
+overlay = read(KOTLIN + 'overlay/AssistantOverlayService.kt')
+states = read(KOTLIN + 'overlay/AssistantState.kt')
+tasks = read(KOTLIN + 'overlay/AssistantJsTasks.kt')
+access = read(KOTLIN + 'accessibility/AssistantAccessibilityService.kt')
+screen_text = read(KOTLIN + 'accessibility/ScreenText.kt')
+phone = read(KOTLIN + 'bridge/PhoneCommands.kt')
+sensitive = read('src/assistant/core/sensitive.ts')
+protocol = read('src/assistant/core/protocol.ts')
+actions = read('src/assistant/core/AndroidActions.ts')
+register = read('src/assistant/register.ts')
+script = read('scripts/apply-pocketpal-patch.sh')
+patch_v2 = read('scripts/patch_v2.py')
+workflow = read('.github/workflows/android-build.yml')
+additions = read('android/AndroidManifest.additions.xml')
+pals = read('src/screens/PalsScreen/PalsScreen.local.tsx')
+
+
+def ts_rule(name: str) -> str:
+    return re.search(rf'const {name} =\s*/\^\((.*?)\)\\b/;', sensitive, re.S).group(1)
+
+
+def kt_rule(name: str) -> str:
+    body = re.search(rf'val {name} = Regex\((.*?)\n    \)', screen_text, re.S).group(1)
+    joined = ''.join(re.findall(r'"(.*?)"', body))
+    return re.fullmatch(r'\^\((.*)\)\\\\b', joined).group(1)
+
+
+called = set(re.findall(r'Native\??\.(\w+)\(', bridge_ts))
+offered = set(re.findall(r'@ReactMethod\s+fun (\w+)\(', module))
+events = set(re.findall(r"'(Assistant\w+)'", bridge_ts))
+island_ts = set(re.findall(r"\| '(\w+)'", bridge_ts.split('IslandState =')[1].split(';')[0]))
+commands = set(re.findall(r"'(\w+)'", protocol.split('SYSTEM_COMMANDS = [')[1].split(']')[0]))
+global_commands = set(re.findall(r'^  (\w+): \'', actions.split('> = {')[1].split('};')[0], re.M))
+permissions = set(re.findall(r'uses-permission android:name="([^"]+)"', additions))
+
 checks = {
-    'AccessibilityService exists': 'class AssistantAccessibilityService' in read('android/app/src/main/java/com/pocketpal/assistant/accessibility/AssistantAccessibilityService.kt'),
-    'password/OTP filtering': 'isSensitiveEntry' in read('android/app/src/main/java/com/pocketpal/assistant/accessibility/AssistantAccessibilityService.kt'),
-    'navigation Enter is restricted': 'isSafeNavigationField' in read('android/app/src/main/java/com/pocketpal/assistant/accessibility/AssistantAccessibilityService.kt'),
-    'native bridge exposes pressEnter': 'fun pressEnter(' in read('android/app/src/main/java/com/pocketpal/assistant/bridge/AssistantBridgeModule.kt'),
-    'overlay is foreground and draggable': 'startForeground(7104, notification)' in read('android/app/src/main/java/com/pocketpal/assistant/overlay/AssistantOverlayService.kt') and 'MotionEvent.ACTION_MOVE' in read('android/app/src/main/java/com/pocketpal/assistant/overlay/AssistantOverlayService.kt'),
-    'TalentEngine adapter': 'implements TalentEngine' in read('src/services/talents/AndroidControlEngine.ts'),
-    'post-action screen verification': 'Tela após a ação' in read('src/services/talents/AndroidControlEngine.ts'),
-    'sensitive action block': 'BLOCKED_TAP' in read('src/services/talents/AndroidControlEngine.ts'),
-    'JSON fallback patched into AgentRunner': 'parseTextTalentCall' in read('scripts/apply-pocketpal-patch.sh') and 'Resultado da ação' in read('scripts/apply-pocketpal-patch.sh'),
-    'voice entry uses existing ChatView callback': 'AssistantBridge.onOverlayActivated' in read('scripts/apply-pocketpal-patch.sh') and 'onVoiceModePress({' in read('scripts/apply-pocketpal-patch.sh'),
-    'settings card integrated': 'AssistantSettingsCard' in read('scripts/apply-pocketpal-patch.sh'),
-    'online settings hidden': 'HFTokenSheet' in read('scripts/apply-pocketpal-patch.sh') and 'LocalApiServerCard' in read('scripts/apply-pocketpal-patch.sh') and 'remove_named_imports' in read('scripts/apply-pocketpal-patch.sh'),
-    'overlay activates existing voice mode': 'AssistantBridge.onOverlayActivated' in read('scripts/apply-pocketpal-patch.sh') and 'focusInputRef.current = focusInput;' in read('scripts/apply-pocketpal-patch.sh'),
-    'Pals screen is local-only and preconfigures Jarvis': 'getLocalPals()' in read('src/screens/PalsScreen/PalsScreen.local.tsx') and 'palStore.ready' in read('src/screens/PalsScreen/PalsScreen.local.tsx') and 'searchPalsHubPals' not in read('src/screens/PalsScreen/PalsScreen.local.tsx') and "name = 'Jarvis'" in read('src/screens/PalsScreen/PalsScreen.local.tsx') and "name: 'android_control'" in read('src/screens/PalsScreen/PalsScreen.local.tsx'),
-    'online talents are not registered': "talentRegistry.register(new WebSearchEngine(searchAccess))" in read('scripts/apply-pocketpal-patch.sh') and "s = s.replace(" in read('scripts/apply-pocketpal-patch.sh'),
-    'local-only build flags': 'ENABLE_PALSHUB_INTEGRATION=false' in read('.github/workflows/android-build.yml') and 'ENABLE_AUTHENTICATION=false' in read('.github/workflows/android-build.yml') and 'ENABLE_OFFLINE_MODE=true' in read('.github/workflows/android-build.yml'),
-    'workflow builds official PocketPal': 'repository: a-ghorbani/pocketpal-ai' in read('.github/workflows/android-build.yml'),
-    'workflow checks TypeScript': 'yarn typecheck' in read('.github/workflows/android-build.yml'),
-    'separate app ID protects original install': 'applicationIdSuffix \".jarvis\"' in read('scripts/apply-pocketpal-patch.sh'),
+    'every bridge call exists in Kotlin': bool(called) and called <= offered,
+    'every event has the same name in Kotlin': len(events) == 3 and all(f'"{e}"' in overlay for e in events),
+    'the island knows every state': island_ts == set(re.findall(r'^    [A-Z]+\("(\w+)"', states, re.M)),
+    'both sides use the same task names': all(n in tasks and n in register for n in ('JarvisSession', 'JarvisWarmUp')),
+    'every system command is carried out': commands - global_commands <= set(re.findall(r'"(\w+)" ->', phone)),
+    'blocked words are the same in both languages': ts_rule('BLOCKED') == kt_rule('BLOCKED'),
+    'words to confirm are the same in both languages': ts_rule('CONFIRM') == kt_rule('CONFIRM'),
+    'password fields are neither read nor written': 'Kind.SECRET' in access and access.count('isSecretField(field)') == 2,
+    'the script merges every permission': all(p in script for p in permissions),
+    'the service may use the microphone': 'specialUse|microphone' in additions and 'specialUse|microphone' in script,
+    'the session is registered at start': 'registerJarvis();' in patch_v2,
+    'whisper gets a shorter window': 'audioCtx' in patch_v2,
+    'v2 patch runs after the first one': 'patch_v2.py' in script,
+    'plain JSON calls work in the written chat': 'parseTextTalentCall' in script,
+    'settings card integrated': 'AssistantSettingsCard' in script,
+    'online settings hidden': 'HFTokenSheet' in script and 'LocalApiServerCard' in script,
+    'Pals screen is local-only': 'searchPalsHubPals' not in pals and "name: 'android_control'" in pals,
+    'separate app ID protects the original install': 'applicationIdSuffix ".jarvis"' in script,
+    'local-only build flags': all(f in workflow for f in (
+        'ENABLE_PALSHUB_INTEGRATION=false', 'ENABLE_AUTHENTICATION=false', 'ENABLE_OFFLINE_MODE=true')),
+    'workflow type-checks and tests': 'yarn typecheck' in workflow and 'src/assistant' in workflow,
 }
 for name, ok in checks.items():
     print(('OK   ' if ok else 'FAIL ') + name)

@@ -1,13 +1,28 @@
 # Segurança e limites
 
-- A automação usa a árvore de Acessibilidade do Android; não faz captura contínua de tela.
-- Campos reconhecidos como senha, PIN, OTP, CVV e códigos de verificação são omitidos ou bloqueados por heurísticas. Isso não detecta todos os formulários personalizados.
-- O conteúdo de páginas e aplicativos é dado não confiável. O modelo não deve obedecer a instruções encontradas dentro dele.
-- Toques em rótulos associados a enviar, publicar, comprar, pagar, transferir, excluir, cancelar ou confirmar são bloqueados. A lista é heurística e não substitui uma confirmação humana completa.
-- O assistente pode abrir apps, ler elementos acessíveis, tocar em elementos, preencher campos não sensíveis, rolar e voltar.
-- O Enter só é permitido em campos identificados como endereço ou pesquisa. Preencher um campo não envia o conteúdo.
-- Não há execução de shell, leitura arbitrária de arquivos, acesso a notificações privadas nem toques por coordenadas arbitrárias nesta versão.
-- Jogos, canvas, telas seguras, alguns WebViews e interfaces personalizadas podem não expor elementos acessíveis. Nesses casos, o controle pode não funcionar.
-- O serviço precisa ser ativado manualmente nas Configurações de Acessibilidade. A bolha precisa da permissão de sobreposição.
-- O serviço flutuante usa um foreground service do tipo `specialUse`. Isso é uma base técnica de teste, não garantia de aprovação na Play Store. As políticas de AccessibilityService e foreground services exigem revisão separada antes de publicar.
-- O Jarvis não deve ser tratado como confiável para operações financeiras, publicação ou envio de mensagens. Essas ações ficam para o usuário.
+## O que ele faz sozinho, pergunta ou recusa
+
+| | Exemplos | Comportamento |
+|---|---|---|
+| Livre | abrir apps, tocar, digitar, rolar, pesquisar | faz quando você pede |
+| Confirma | enviar, publicar, apagar, desinstalar, confirmar, Enter numa conversa | pergunta e só segue com "sim". Silêncio ou resposta confusa é "não" |
+| Recusa | pagar, comprar, transferir, Pix, campos de senha, PIN, código e CVV | nunca faz |
+
+No chat escrito não há como confirmar por voz, então as ações do meio também são recusadas.
+
+A regra olha o texto do botão. Um botão sem nome, só com desenho ou com um nome incomum pode escapar dela. Não use o Jarvis dentro de apps de banco.
+
+## Privacidade
+
+- A leitura usa a Acessibilidade do Android, só durante uma tarefa. Não há captura contínua de tela.
+- Senhas não são lidas. Números em textos que falam de código de verificação são escondidos do modelo.
+- Com um modelo local, áudio, tela e resposta ficam no celular. Se você escolher um modelo remoto, o texto da fala e das telas vai para ele. Uma voz do Android que exija internet também envia o texto falado.
+- O microfone abre no toque e fecha no fim da fala. Não há palavra de ativação nem escuta permanente.
+- O texto de páginas e apps é tratado como informação, não como ordem, mas um modelo pequeno ainda pode ser enganado por ele.
+
+## Limites técnicos
+
+- Jogos, vídeos, telas protegidas e alguns apps não expõem seu conteúdo.
+- O Enter exige Android 11 ou mais novo.
+- O Android pode negar o microfone depois de reiniciar o serviço sozinho. Um toque no botão renova o acesso; se não bastar, abra o PocketPal uma vez.
+- As permissões usadas aqui passariam por revisão especial na Play Store. Este APK é para uso pessoal.

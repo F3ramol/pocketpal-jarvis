@@ -1,0 +1,150 @@
+import {AppState} from 'react-native';
+
+import {toJS, when} from 'mobx';
+import {isHydrated} from 'mobx-persist-store';
+
+import {whisperAsrEngine} from '../../services/asr';
+import type {AsrTier} from '../../services/asr';
+import {ttsRuntime} from '../../services/tts';
+import {asrStore, modelStore, ttsStore} from '../../store';
+import type {Model} from '../../utils/types';
+import {ModelOrigin} from '../../utils/types';
+import {jarvisRuntime} from '../runtime';
+import {jarvisSettings} from '../settings/jarvisSettings';
+
+import {warmPrompt} from './agent';
+import {applyPortugueseDefaults} from './defaults';
+import {loadVoice} from './voice';
+
+/** Shown to the person as is. */
+export class JarvisError extends Error {}
+
+let storesReady: Promise<void> | null = null;
+
+/** What App.tsx does on mount; without a screen nobody else would do it. */
+export const prepareStores = (): Promise<void> => {
+  storesReady ??= (async () => {
+    await jarvisSettings.ready;
+    await when(() => isHydrated(modelStore) && isHydrated(ttsStore), {
+      timeout: 10_000,
+    }).catch(() => {});
+    await Promise.all([ttsStore.init(), asrStore.init()]);
+    await applyPortugueseDefaults();
+  })();
+  return storesReady;
+};
+
+const chooseModel = (): Model | undefined => {
+  const available = modelStore.availableModels;
+  const local = available.filter(m => m.origin !== ModelOrigin.REMOTE);
+  return (
+    available.find(m => m.id === jarvisSettings.modelId) ??
+    available.find(m => m.id === modelStore.activeModelId) ??
+    modelStore.lastUsedModel ??
+    local[0]
+  );
+};
+
+const loadModel = async (): Promise<void> => {
+  if (modelStore.isContextLoading) {
+    await when(() => !modelStore.isContextLoading, {timeout: 120_000});
+  }
+  const wanted = chooseModel();
+  if (
+    modelStore.engine &&
+    (!wanted || modelStore.activeModelId === wanted.id)
+  ) {
+    return;
+  }
+  if (!wanted) {
+    throw new JarvisError('Baixe um modelo no PocketPal primeiro.');
+  }
+  await modelStore.selectModel(wanted);
+  if (!modelStore.engine) {
+    throw new JarvisError('Não consegui carregar o modelo.');
+  }
+};
+
+let warmedContext: string | undefined;
+
+const warm = async (): Promise<void> => {
+  const id = modelStore.contextId;
+  if (!modelStore.context || warmedContext === id) {
+    return;
+  }
+  const lease = modelStore.tryAcquireGeneration();
+  if (!lease) {
+    return;
+  }
+  try {
+    await warmPrompt(lease.engine, toJS(modelStore.activeModel?.stopWords));
+    warmedContext = id;
+  } catch (error) {
+    console.warn('[jarvis] prompt warm-up failed:', error);
+  } finally {
+    lease.end();
+  }
+};
+
+let modelLoading: Promise<void> | null = null;
+
+/** Loads the chat model once however many callers ask. */
+export const ensureModel = (): Promise<void> => {
+  modelLoading ??= prepareStores()
+    .then(loadModel)
+    .then(warm)
+    .finally(() => {
+      modelLoading = null;
+    });
+  return modelLoading;
+};
+
+export const ensureRecognizer = async (): Promise<AsrTier> => {
+  await prepareStores();
+  if (!asrStore.isSelectedTierReady) {
+    throw new JarvisError(
+      'Baixe o reconhecimento de voz (Whisper) nas configurações do PocketPal.',
+    );
+  }
+  await whisperAsrEngine.preload(asrStore.selectedTier);
+  return asrStore.selectedTier;
+};
+
+/** Everything a session needs; used to be ready before the first tap. */
+export const warmUp = async (): Promise<void> => {
+  await Promise.allSettled([
+    ensureRecognizer(),
+    loadVoiceReady(),
+    ensureModel(),
+  ]);
+};
+
+export const loadVoiceReady = async () => {
+  await prepareStores();
+  return loadVoice();
+};
+
+/** Applies `keepLoaded` to PocketPal's own background release. */
+export const applyKeepLoaded = (bubbleRunning: boolean): void => {
+  const keep = bubbleRunning && jarvisSettings.keepLoaded;
+  jarvisRuntime.keepLoaded = keep;
+  if (keep) {
+    modelStore.disableAutoRelease('jarvis');
+  } else {
+    modelStore.enableAutoRelease('jarvis');
+  }
+};
+
+/** Frees the models after a session when the person chose to save memory. */
+export const releaseIfUnwanted = async (): Promise<void> => {
+  if (jarvisRuntime.keepLoaded || AppState.currentState === 'active') {
+    return;
+  }
+  await Promise.allSettled([
+    whisperAsrEngine.release(),
+    ttsRuntime.release(),
+    modelStore.activeModel?.origin === ModelOrigin.REMOTE
+      ? Promise.resolve()
+      : modelStore.releaseContext(),
+  ]);
+};

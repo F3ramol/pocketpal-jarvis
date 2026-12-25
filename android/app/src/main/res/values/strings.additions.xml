@@ -1,4 +1,4 @@
 <!-- Merge this string into the existing res/values/strings.xml. -->
 <resources>
-    <string name="assistant_accessibility_description">Permite ao assistente ler elementos acessíveis da tela e executar ações solicitadas por você.</string>
+    <string name="assistant_accessibility_description">Permite ao Jarvis ler a tela e tocar, digitar e rolar quando você pede. Tudo é feito no próprio celular; senhas nunca são lidas.</string>
 </resources>

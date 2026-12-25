@@ -1,164 +1,182 @@
 package com.pocketpal.assistant.bridge
 
-import android.content.BroadcastReceiver
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.Settings
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.*
-import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.pocketpal.assistant.accessibility.ActionResult
 import com.pocketpal.assistant.accessibility.AssistantAccessibilityService
 import com.pocketpal.assistant.overlay.AssistantOverlayService
+import java.util.concurrent.Executors
 
+/** The native half of src/assistant/native/AssistantBridge.ts. */
 class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
-    private var receiverRegistered = false
-    private val activationReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == AssistantOverlayService.ACTION_ACTIVATE) {
-                ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-                    .emit("AssistantOverlayActivated", null)
-            }
-        }
-    }
+    private val phone = PhoneCommands(ctx)
+    /** One thread, so that actions keep their order and may wait. */
+    private val worker = Executors.newSingleThreadExecutor()
 
     override fun getName() = "AssistantBridge"
 
-    init {
-        if (!receiverRegistered) {
-            val filter = IntentFilter(AssistantOverlayService.ACTION_ACTIVATE)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                ctx.registerReceiver(activationReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("DEPRECATION")
-                ctx.registerReceiver(activationReceiver, filter)
+    override fun invalidate() {
+        worker.shutdown()
+        super.invalidate()
+    }
+
+    private fun run(promise: Promise, code: String, block: () -> Any?) {
+        worker.execute {
+            try {
+                promise.resolve(block())
+            } catch (e: Exception) {
+                promise.reject(code, e)
             }
-            receiverRegistered = true
+        }
+    }
+
+    private fun onScreen(promise: Promise, block: (AssistantAccessibilityService) -> Any?) {
+        val service = AssistantAccessibilityService.current
+        if (service == null) {
+            promise.reject("ACCESSIBILITY_OFF", "Ative o Jarvis em Acessibilidade para ele mexer na tela.")
+        } else {
+            run(promise, "SCREEN") { block(service) }
+        }
+    }
+
+    private fun ActionResult.toMap() = Arguments.createMap().also {
+        it.putString("status", status)
+        if (label != null) it.putString("label", label)
+    }
+
+    private fun openSettings(promise: Promise, intent: Intent) = run(promise, "SETTINGS") {
+        phone.open(intent)
+        true
+    }
+
+    private fun thisApp() = Uri.parse("package:${ctx.packageName}")
+
+    // --- Permissions and setup ---
+
+    @ReactMethod
+    fun getStatus(promise: Promise) = run(promise, "STATUS") {
+        val power = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        Arguments.createMap().also {
+            it.putBoolean("overlayPermission", Settings.canDrawOverlays(ctx))
+            it.putBoolean("accessibility", AssistantAccessibilityService.current != null)
+            it.putBoolean("bubbleRunning", AssistantOverlayService.current != null)
+            it.putBoolean("batteryUnrestricted", power.isIgnoringBatteryOptimizations(ctx.packageName))
         }
     }
 
     @ReactMethod
-    fun canDrawOverlays(promise: Promise) = promise.resolve(Settings.canDrawOverlays(ctx))
+    fun openOverlayPermissionSettings(promise: Promise) =
+        openSettings(promise, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, thisApp()))
 
     @ReactMethod
-    fun openOverlayPermissionSettings(promise: Promise) {
-        try {
-            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(intent)
-            promise.resolve(true)
-        } catch (e: Exception) { promise.reject("OVERLAY_SETTINGS", e) }
-    }
+    fun openAccessibilitySettings(promise: Promise) =
+        openSettings(promise, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+    @ReactMethod
+    fun openAppDetails(promise: Promise) =
+        openSettings(promise, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, thisApp()))
+
+    @SuppressLint("BatteryLife")
+    @ReactMethod
+    fun openBatterySettings(promise: Promise) =
+        openSettings(promise, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, thisApp()))
+
+    @ReactMethod
+    fun openVoiceSettings(promise: Promise) =
+        openSettings(promise, Intent("com.android.settings.TTS_SETTINGS"))
+
+    @ReactMethod
+    fun openPocketPal(promise: Promise) = run(promise, "OPEN") { phone.launch(ctx.packageName) }
+
+    // --- Bubble and island ---
 
     @ReactMethod
     fun startFloatingButton(promise: Promise) {
         if (!Settings.canDrawOverlays(ctx)) {
-            promise.reject("OVERLAY_PERMISSION", "Permissão de sobreposição não concedida")
+            promise.reject("OVERLAY_PERMISSION", "Permita que o PocketPal apareça sobre outros apps.")
             return
         }
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                ctx.startForegroundService(Intent(ctx, AssistantOverlayService::class.java))
-            } else {
-                ctx.startService(Intent(ctx, AssistantOverlayService::class.java))
-            }
-            promise.resolve(true)
-        } catch (e: Exception) { promise.reject("OVERLAY_START", e) }
-    }
-
-    @ReactMethod
-    fun stopFloatingButton(promise: Promise) {
-        promise.resolve(ctx.stopService(Intent(ctx, AssistantOverlayService::class.java)))
-    }
-
-    @ReactMethod
-    fun openAccessibilitySettings(promise: Promise) {
-        try {
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(intent)
-            promise.resolve(true)
-        } catch (e: Exception) { promise.reject("ACCESSIBILITY_SETTINGS", e) }
-    }
-
-    @ReactMethod
-    fun isAccessibilityEnabled(promise: Promise) = promise.resolve(AssistantAccessibilityService.isConnected())
-
-    @ReactMethod
-    fun readScreen(promise: Promise) {
-        val service = AssistantAccessibilityService.current
-        if (service == null) promise.reject("ACCESSIBILITY_OFF", "Ative o serviço de Acessibilidade do assistente")
-        else promise.resolve(service.readActiveWindow())
-    }
-
-    @ReactMethod
-    fun tapText(text: String, promise: Promise) {
-        val service = AssistantAccessibilityService.current
-        if (service == null) promise.reject("ACCESSIBILITY_OFF", "Acessibilidade não está conectada")
-        else promise.resolve(service.tapText(text))
-    }
-
-    @ReactMethod
-    fun typeInto(textToFind: String, value: String, promise: Promise) {
-        val service = AssistantAccessibilityService.current
-        if (service == null) promise.reject("ACCESSIBILITY_OFF", "Acessibilidade não está conectada")
-        else promise.resolve(service.setText(textToFind, value))
-    }
-
-    @ReactMethod
-    fun pressEnter(target: String, promise: Promise) {
-        val service = AssistantAccessibilityService.current
-        if (service == null) promise.reject("ACCESSIBILITY_OFF", "Acessibilidade não está conectada")
-        else promise.resolve(service.pressNavigationEnter(target))
-    }
-
-    @ReactMethod
-    fun scroll(direction: String, promise: Promise) {
-        val service = AssistantAccessibilityService.current
-        if (service == null) promise.reject("ACCESSIBILITY_OFF", "Acessibilidade não está conectada")
-        else promise.resolve(service.scroll(direction))
-    }
-
-    @ReactMethod
-    fun goBack(promise: Promise) {
-        val service = AssistantAccessibilityService.current
-        if (service == null) promise.reject("ACCESSIBILITY_OFF", "Acessibilidade não está conectada")
-        else promise.resolve(service.globalBack())
-    }
-
-    @ReactMethod
-    fun listApps(promise: Promise) {
-        val service = AssistantAccessibilityService.current
-        if (service == null) {
-            promise.reject("ACCESSIBILITY_OFF", "Acessibilidade não está conectada")
-            return
+        run(promise, "OVERLAY_START") {
+            AssistantOverlayService.startService(ctx)
+            true
         }
+    }
+
+    @ReactMethod
+    fun stopFloatingButton(promise: Promise) = run(promise, "OVERLAY_STOP") {
+        ctx.stopService(Intent(ctx, AssistantOverlayService::class.java))
+    }
+
+    @ReactMethod
+    fun setIsland(state: String, title: String, detail: String) =
+        AssistantOverlayService.setIsland(state, title, detail)
+
+    @ReactMethod
+    fun setLevel(level: Double) = AssistantOverlayService.setLevel(level.toFloat())
+
+    @ReactMethod
+    fun prepareMicrophone(promise: Promise) = AssistantOverlayService.prepareMicrophone { promise.resolve(it) }
+
+    // --- Screen control ---
+
+    @ReactMethod
+    fun readScreen(promise: Promise) = onScreen(promise) { it.readScreen() }
+
+    @ReactMethod
+    fun tap(target: String, confirmed: Boolean, promise: Promise) =
+        onScreen(promise) { it.tap(target, confirmed).toMap() }
+
+    @ReactMethod
+    fun typeText(target: String?, value: String, promise: Promise) =
+        onScreen(promise) { it.typeText(target, value).toMap() }
+
+    @ReactMethod
+    fun pressEnter(confirmed: Boolean, promise: Promise) = onScreen(promise) { it.pressEnter(confirmed).toMap() }
+
+    @ReactMethod
+    fun scroll(direction: String, promise: Promise) = onScreen(promise) { it.scroll(direction == "forward").toMap() }
+
+    @ReactMethod
+    fun globalAction(name: String, promise: Promise) = onScreen(promise) { it.globalAction(name).toMap() }
+
+    @ReactMethod
+    fun waitForScreen(packageName: String?, timeoutMs: Double, promise: Promise) =
+        onScreen(promise) { it.waitForScreen(packageName, timeoutMs.toLong()) }
+
+    // --- Phone ---
+
+    @ReactMethod
+    fun listApps(promise: Promise) = run(promise, "APPS") {
         val apps = Arguments.createArray()
-        service.listLaunchableApps().forEach { (packageName, label) ->
-            val item = Arguments.createMap().apply {
-                putString("packageName", packageName)
-                putString("label", label)
-            }
-            apps.pushMap(item)
+        phone.apps().forEach { (packageName, label) ->
+            apps.pushMap(Arguments.createMap().also {
+                it.putString("packageName", packageName)
+                it.putString("label", label)
+            })
         }
-        promise.resolve(apps)
+        apps
     }
 
     @ReactMethod
-    fun launchApp(packageName: String, promise: Promise) {
-        val service = AssistantAccessibilityService.current
-        if (service == null) promise.reject("ACCESSIBILITY_OFF", "Acessibilidade não está conectada")
-        else promise.resolve(service.launchPackage(packageName))
-    }
+    fun launchApp(packageName: String, promise: Promise) = run(promise, "LAUNCH") { phone.launch(packageName) }
 
+    @ReactMethod
+    fun openUrl(url: String, promise: Promise) = run(promise, "URL") { phone.openUrl(url) }
+
+    @ReactMethod
+    fun systemCommand(name: String, value: String?, promise: Promise) =
+        run(promise, "SYSTEM") { ActionResult.of(phone.run(name, value)).toMap() }
+
+    // Required by NativeEventEmitter.
     @ReactMethod fun addListener(eventName: String) = Unit
-    @ReactMethod fun removeListeners(count: Int) = Unit
-
-    override fun invalidate() {
-        if (receiverRegistered) {
-            try { ctx.unregisterReceiver(activationReceiver) } catch (_: Exception) { }
-            receiverRegistered = false
-        }
-        super.invalidate()
-    }
+    @ReactMethod fun removeListeners(count: Double) = Unit
 }
