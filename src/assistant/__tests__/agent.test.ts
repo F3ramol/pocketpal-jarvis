@@ -147,6 +147,47 @@ describe('runJarvisAgent', () => {
     expect(later.sent[0]!.at(-1)!.content).toContain('1. vaga 12');
   });
 
+  it('does several steps in one turn and stops where it must look', async () => {
+    const done: string[] = [];
+    const act = async (action: {acao: string}) => {
+      done.push(action.acao);
+      return {
+        ok: true,
+        message: `${action.acao}.`,
+        screen: `App ${done.length}`,
+      };
+    };
+    const {run, sent} = setup(
+      [
+        '{"acao":"varios","passos":[{"acao":"abrir_app","app":"A"},{"acao":"tocar","alvo":"Buscar"},{"acao":"digitar","texto":"x"}],"nota":"plano"}',
+        '{"acao":"varios","passos":[{"acao":"tocar","alvo":"2"},{"acao":"tocar","alvo":"3"},{"acao":"enter"}]}',
+        answer,
+      ],
+      {act},
+    );
+    await run();
+    expect(done).toEqual(['abrir_app', 'tocar', 'digitar', 'tocar']);
+    expect(sent).toHaveLength(3);
+    expect(sent[1]!.at(-1)!.content).toContain('abrir_app. tocar. digitar.');
+    expect(sent[1]!.at(-1)!.content).toContain('App 3');
+    expect(sent[1]!.at(-2)!.content).toContain('"nota":"plano"}');
+    expect(sent[2]!.at(-1)!.content).toContain('escolha o número nesta tela');
+  });
+
+  it('drops the rest of a sequence when a step fails', async () => {
+    const act = jest.fn(async () => ({ok: false, message: 'Não achei.'}));
+    const {run, sent} = setup(
+      [
+        '{"acao":"varios","passos":[{"acao":"tocar","alvo":"Enviar"},{"acao":"enter"}]}',
+        answer,
+      ],
+      {act},
+    );
+    await run();
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(sent[1]!.at(-1)!.content).toContain('Não fiz os passos seguintes');
+  });
+
   it('stays inside a small context', async () => {
     const {run, sent} = setup(
       [

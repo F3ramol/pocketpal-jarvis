@@ -55,7 +55,7 @@ export interface RecipeBook {
 /** More than this would make the model's prompt long, and it slow. */
 const MAX_RECIPES = 20;
 const RESERVED =
-  /^(responder|abrir_app|abrir_site|tocar|digitar|enter|rolar|voltar|inicio|ler_tela|sistema|anotar|guardar|apagar_nota)$/;
+  /^(responder|abrir_app|abrir_site|tocar|digitar|enter|rolar|voltar|inicio|ler_tela|sistema|anotar|guardar|apagar_nota|varios)$/;
 
 const ACCENTS: Record<string, string> = {
   a: '[aáàâã]',

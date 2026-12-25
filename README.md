@@ -19,6 +19,7 @@ Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo
 O modelo só entende o pedido e preenche uma ficha; o código executa e confere cada etapa.
 
 - **Tarefas prontas:** mensagem no WhatsApp, ligação, rota, vídeo, música e busca na Play Store. Ditas de forma clara, nem passam pelo modelo. Se faltar algo, ele pergunta ("Qual João?", "O que eu escrevo?").
+- **Vários passos de uma vez:** o modelo pode mandar até 4 passos numa resposta só, em vez de pensar de novo a cada toque. Se um falhar, ele para e olha a tela.
 - **Bloco de notas:** ele anota o plano, o que descobriu e o que falta, e relê tudo a cada passo, em qualquer tarefa. Com "anota que..." a nota fica guardada; dá para ver e editar em **Configurações → Jarvis**.
 - **Lista de tarefas:** "faz X, depois Y" é feito um por vez.
 - **Tarefas novas sem APK novo:** edite `src/assistant/recipes/receitas.json` na `main`, aumente `versao` e toque em **Buscar tarefas novas**.
@@ -28,7 +29,7 @@ O modelo só entende o pedido e preenche uma ficha; o código executa e confere 
 ## Compilar sem PC
 
 1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
-2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v3`.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v3.1`.
 3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
 
 O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.

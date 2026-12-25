@@ -523,7 +523,13 @@ export class JarvisSession {
     } finally {
       if (steps.length > 0) {
         jarvisSettings.setLastCost(
-          describeCost(this.hearingMs, steps, this.confirmMs),
+          [
+            describeCost(this.hearingMs, steps, this.confirmMs),
+            // Which chip ran it says most about the speed.
+            `${modelStore.activeModel?.name ?? 'Modelo'}, em ${
+              modelStore.contextInitParams.devices?.join('+') ?? 'automático'
+            }`,
+          ].join('\n'),
         );
       }
       this.stopTurn = null;

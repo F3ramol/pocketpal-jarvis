@@ -56,7 +56,9 @@ export const isAndroidAction = (
 
 const text = {type: 'string'};
 /** Short, or a small model would write instead of working. */
-const note = {type: 'string', maxLength: 160};
+const note = {type: 'string', maxLength: 120};
+/** Steps in one answer. More, and it would be guessing screens ahead. */
+const MAX_SEQUENCE = 4;
 
 const variant = (
   acao: string,
@@ -76,6 +78,25 @@ const step: typeof variant = (
   required = Object.keys(properties),
 ) => variant(acao, {...properties, nota: note}, required);
 
+/** What may go in a sequence: nothing that only makes sense after looking. */
+const sequence = {
+  type: 'array',
+  minItems: 2,
+  maxItems: MAX_SEQUENCE,
+  items: {
+    oneOf: [
+      variant('abrir_app', {app: text}),
+      variant('abrir_site', {url: text}),
+      variant('tocar', {alvo: text}),
+      variant('digitar', {texto: text, alvo: text}, ['texto']),
+      variant('enter'),
+      variant('rolar', {direcao: {enum: ['baixo', 'cima']}}),
+      variant('voltar'),
+      variant('inicio'),
+    ],
+  },
+};
+
 /**
  * llama.cpp turns this into a grammar, so even a small model can only write a
  * valid action. "acao" is first, which lets an answer be spoken as it streams.
@@ -84,6 +105,7 @@ export const actionSchema = (recipes: object[] = []) => ({
   oneOf: [
     variant('responder', {texto: text}),
     ...recipes,
+    step('varios', {passos: sequence}),
     step('abrir_app', {app: text}),
     step('abrir_site', {url: text}),
     step('tocar', {alvo: text}),
@@ -205,6 +227,26 @@ export const parseAction = (raw: string): JarvisAction | null => {
   }
   try {
     return toAction(JSON.parse(json) as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+};
+
+/** The steps of a "varios" answer, or null when it is anything else. */
+export const parseSequence = (raw: string): AndroidAction[] | null => {
+  const json = firstObject(stripThinking(raw));
+  try {
+    const {acao, passos} = JSON.parse(json ?? '') as Record<string, unknown>;
+    if (acao !== 'varios' || !Array.isArray(passos)) {
+      return null;
+    }
+    const steps = passos
+      .slice(0, MAX_SEQUENCE)
+      .map(o => (o && typeof o === 'object' ? toAction(o) : null));
+    // Up to the first one that makes no sense: the rest counted on it.
+    const bad = steps.findIndex(action => !isAndroidAction(action));
+    const good = (bad < 0 ? steps : steps.slice(0, bad)) as AndroidAction[];
+    return good.length > 0 ? good : null;
   } catch {
     return null;
   }

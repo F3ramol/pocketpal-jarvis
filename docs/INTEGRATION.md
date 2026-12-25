@@ -48,7 +48,7 @@ Respostas que começam com `{` ficam temporariamente em buffer. Se não forem um
 - `TTSStore`, `ASRStore`: não descarregam em segundo plano enquanto o Jarvis precisa deles;
 - modo de voz do app: mesmo reconhecimento do botão, e a voz começa antes;
 - `whisper.rn`: passa a respeitar `audioCtx`, que declarava mas ignorava;
-- Gradle: versão `-jarvis.3` e só arm64.
+- Gradle: versão `-jarvis.4` e só arm64.
 
 Cada troca exige encontrar o trecho esperado; se o PocketPal mudar, o script para e mostra qual foi.
 
