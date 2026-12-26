@@ -62,6 +62,8 @@ const describeAction = (action: AndroidAction): string => {
       return 'Indo para o início';
     case 'ler_tela':
       return 'Lendo a tela';
+    case 'ler_pagina':
+      return 'Lendo a página';
     case 'sistema':
       return 'Ajustando o celular';
   }
@@ -93,6 +95,8 @@ export class JarvisSession {
   private answerConfirm: ((yes: boolean) => void) | null = null;
   /** Set when the bubble cut the answer short; the loop then listens again. */
   private interrupted = false;
+  /** An order is being done in stages, and can be corrected halfway. */
+  private inStages = false;
   /** Ends the running reply without ending the session. */
   private stopTurn: (() => void) | null = null;
   private onSpeechCancelled: (() => void) | null = null;
@@ -101,6 +105,8 @@ export class JarvisSession {
   private readonly notes = new Notebook(
     () => jarvisSettings.keptNotes,
     page => jarvisSettings.setKeptNotes(page),
+    () => jarvisSettings.unfinishedJob,
+    job => jarvisSettings.setUnfinishedJob(job),
   );
   /** A recipe that waits for one field, and the tasks left after it. */
   private pending: {
@@ -140,7 +146,13 @@ export class JarvisSession {
         this.answerConfirm?.(false);
         return;
       case 'working':
-        this.cancel();
+        if (!this.inStages) {
+          this.cancel();
+          return;
+        }
+        // Stops where it is and listens: "não, o outro botão".
+        this.interrupted = true;
+        this.stopTurn?.();
         return;
       case 'idle':
         return;
@@ -303,12 +315,14 @@ export class JarvisSession {
     const command = parseFastCommand(heard, apps);
     if (command?.kind === 'stop') {
       this.pending = null;
+      this.notes.saveJob(null);
       return null;
     }
     if (command?.kind === 'forget') {
       this.pending = null;
       this.history = [];
       this.notes.clearDraft();
+      this.notes.saveJob(null);
       await startNewChat();
       await this.say('Pronto, conversa nova.', voice);
       return '';
@@ -486,6 +500,7 @@ export class JarvisSession {
     this.abort.signal.addEventListener('abort', onAbort);
     this.stopTurn = onAbort;
     const steps: StepCost[] = [];
+    let stage = heard;
     this.confirmMs = 0;
     try {
       const {answer, action} = await runJarvisAgent({
@@ -500,7 +515,12 @@ export class JarvisSession {
         stop: toJS(modelStore.activeModel?.stopWords),
         confirm: question => this.confirm(question, voice, heard),
         onAnswer: delta => speech.say(delta),
-        onAction: step => this.island('acting', describeAction(step), heard),
+        onAction: step => this.island('acting', describeAction(step), stage),
+        onStage: (number, total, text) => {
+          this.inStages = true;
+          stage = `Etapa ${number} de ${total}: ${text}`;
+          this.island('thinking', 'Pensando', stage);
+        },
         onStep: cost => steps.push(cost),
         notes: this.notes,
         runRecipe: call => this.perform(call, voice, rest),
@@ -510,7 +530,11 @@ export class JarvisSession {
         return null;
       }
       await speech.finish();
-      return this.remember(heard, answer || 'Feito.', action);
+      return this.remember(
+        heard,
+        answer || (this.interrupted ? 'Parei no meio.' : 'Feito.'),
+        action,
+      );
     } catch (error) {
       await speech.cancel();
       if (this.interrupted) {
@@ -533,6 +557,7 @@ export class JarvisSession {
         );
       }
       this.stopTurn = null;
+      this.inStages = false;
       this.abort.signal.removeEventListener('abort', onAbort);
       lease.end();
     }

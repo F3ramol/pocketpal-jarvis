@@ -24,7 +24,7 @@ export type SystemCommand = (typeof SYSTEM_COMMANDS)[number];
 
 export type AndroidAction =
   | {acao: 'abrir_app'; app: string}
-  | {acao: 'abrir_site'; url: string}
+  | {acao: 'abrir_site'; url: string; app?: string}
   | {acao: 'tocar'; alvo: string}
   | {acao: 'digitar'; texto: string; alvo?: string}
   | {acao: 'enter'}
@@ -32,6 +32,7 @@ export type AndroidAction =
   | {acao: 'voltar'}
   | {acao: 'inicio'}
   | {acao: 'ler_tela'}
+  | {acao: 'ler_pagina'}
   | {acao: 'sistema'; comando: SystemCommand; valor?: string};
 
 export type NoteAction =
@@ -58,7 +59,7 @@ const text = {type: 'string'};
 /** Short, or a small model would write instead of working. */
 const note = {type: 'string', maxLength: 120};
 /** Steps in one answer. More, and it would be guessing screens ahead. */
-const MAX_SEQUENCE = 4;
+const MAX_SEQUENCE = 6;
 
 const variant = (
   acao: string,
@@ -71,13 +72,6 @@ const variant = (
   additionalProperties: false,
 });
 
-/** A step on the phone, which may leave a note at no extra turn. */
-const step: typeof variant = (
-  acao,
-  properties = {},
-  required = Object.keys(properties),
-) => variant(acao, {...properties, nota: note}, required);
-
 /** What may go in a sequence: nothing that only makes sense after looking. */
 const sequence = {
   type: 'array',
@@ -86,43 +80,135 @@ const sequence = {
   items: {
     oneOf: [
       variant('abrir_app', {app: text}),
-      variant('abrir_site', {url: text}),
+      variant('abrir_site', {url: text, app: text}, ['url']),
       variant('tocar', {alvo: text}),
       variant('digitar', {texto: text, alvo: text}, ['texto']),
       variant('enter'),
       variant('rolar', {direcao: {enum: ['baixo', 'cima']}}),
       variant('voltar'),
       variant('inicio'),
+      variant('ler_pagina'),
     ],
   },
 };
 
+const stageList = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 8,
+  items: {type: 'string', maxLength: 70},
+};
+
 /**
- * llama.cpp turns this into a grammar, so even a small model can only write a
- * valid action. "acao" is first, which lets an answer be spoken as it streams.
+ * Before the stages the model says in its own words what is wanted, which
+ * undoes "it", "that one" and what the recognizer misheard.
  */
-export const actionSchema = (recipes: object[] = []) => ({
+export const planSchema = () =>
+  variant('planejar', {
+    entendi: {type: 'string', maxLength: 120},
+    responder_no_fim: {enum: ['sim', 'nao']},
+    etapas: stageList,
+  });
+
+export const noteSchema = () => variant('anotar', {texto: note});
+
+export const answerSchema = () => variant('responder', {texto: text});
+
+/**
+ * The first turn: talk, or use the phone. llama.cpp turns this into a grammar,
+ * so even a small model can only write one of these. "acao" comes first, which
+ * lets an answer be spoken as it streams.
+ */
+export const routeSchema = (recipes: object[] = [], paused = false) => ({
   oneOf: [
-    variant('responder', {texto: text}),
+    answerSchema(),
+    planSchema(),
+    ...(paused ? [variant('continuar')] : []),
     ...recipes,
-    step('varios', {passos: sequence}),
-    step('abrir_app', {app: text}),
-    step('abrir_site', {url: text}),
-    step('tocar', {alvo: text}),
-    step('digitar', {texto: text, alvo: text}, ['texto']),
-    variant('anotar', {texto: note}),
     variant('guardar', {texto: note}),
     variant('apagar_nota', {numero: text}),
-    step('enter'),
-    step('rolar', {direcao: {enum: ['baixo', 'cima']}}),
-    step('voltar'),
-    step('inicio'),
-    step('ler_tela'),
-    step('sistema', {comando: {enum: [...SYSTEM_COMMANDS]}, valor: text}, [
-      'comando',
-    ]),
   ],
 });
+
+/**
+ * What one turn inside a stage may be. The order of the fields is the order of
+ * the thinking: what is on the screen, whether it fits, and only then the act.
+ * `targets` are the items really on the screen: nothing else can be tapped.
+ */
+export const stageSchema = ({
+  onlyChange = false,
+  canAnswer = false,
+  targets = [],
+  fields = [],
+}: {
+  onlyChange?: boolean;
+  canAnswer?: boolean;
+  targets?: string[];
+  fields?: string[];
+} = {}) => {
+  const thinking = (
+    fits: 'sim' | 'nao',
+    properties: Record<string, unknown>,
+    required: string[] = Object.keys(properties),
+  ) => ({
+    type: 'object',
+    properties: {
+      vejo: {type: 'string', maxLength: 60},
+      encaixa: {const: fits},
+      ...properties,
+    },
+    required: ['vejo', 'encaixa', ...required],
+    additionalProperties: false,
+  });
+  // The new stages alone would make it forget the ones it did not repeat.
+  const change = thinking('nao', {
+    etapas: stageList,
+    resto: {enum: ['manter', 'trocar']},
+  });
+  if (onlyChange) {
+    return change;
+  }
+  const act = (acao: string, properties: Record<string, unknown> = {}) =>
+    thinking(
+      'sim',
+      {
+        acao: {const: acao},
+        ...properties,
+        terminou: {enum: ['sim', 'nao']},
+        nota: note,
+      },
+      ['acao', ...Object.keys(properties), 'terminou'],
+    );
+  const oneOf = (values: string[]) =>
+    values.length > 0 ? {enum: values} : text;
+  return {
+    oneOf: [
+      act('tocar', {alvo: oneOf(targets)}),
+      // The grammar moves optional fields to the end, after "terminou", so an
+      // action with one is written as two.
+      act('digitar', {texto: text, alvo: oneOf(fields)}),
+      act('digitar', {texto: text}),
+      act('varios', {passos: sequence}),
+      act('abrir_app', {app: text}),
+      act('abrir_site', {url: text}),
+      act('abrir_site', {url: text, app: text}),
+      act('enter'),
+      act('rolar', {direcao: {enum: ['baixo', 'cima']}}),
+      act('voltar'),
+      act('inicio'),
+      act('ler_tela'),
+      act('ler_pagina'),
+      act('sistema', {comando: {enum: [...SYSTEM_COMMANDS]}}),
+      act('sistema', {comando: {enum: ['timer', 'alarme']}, valor: text}),
+      thinking('sim', {acao: {const: 'etapa_feita'}}),
+      thinking('sim', {acao: {const: 'anotar'}, texto: note}),
+      ...(canAnswer
+        ? [thinking('sim', {acao: {const: 'responder'}, texto: text})]
+        : []),
+      change,
+    ],
+  };
+};
 
 const stripThinking = (raw: string): string =>
   raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
@@ -184,7 +270,11 @@ const toAction = (o: Record<string, unknown>): JarvisAction | null => {
     case 'abrir_app':
       return needs(str(o.app), {acao, app: str(o.app)});
     case 'abrir_site':
-      return needs(str(o.url), {acao, url: str(o.url)});
+      return needs(str(o.url), {
+        acao,
+        url: str(o.url),
+        ...(str(o.app) ? {app: str(o.app)} : {}),
+      });
     case 'tocar':
       return needs(str(o.alvo), {acao, alvo: str(o.alvo)});
     case 'digitar':
@@ -199,6 +289,7 @@ const toAction = (o: Record<string, unknown>): JarvisAction | null => {
     case 'voltar':
     case 'inicio':
     case 'ler_tela':
+    case 'ler_pagina':
       return {acao};
     case 'sistema': {
       const comando = SYSTEM_COMMANDS.find(c => c === str(o.comando));
@@ -232,6 +323,56 @@ export const parseAction = (raw: string): JarvisAction | null => {
   }
 };
 
+const readObject = (raw: string): Record<string, unknown> => {
+  try {
+    return JSON.parse(firstObject(stripThinking(raw)) ?? '{}') as Record<
+      string,
+      unknown
+    >;
+  } catch {
+    return {};
+  }
+};
+
+const readStages = (value: unknown): string[] =>
+  Array.isArray(value) ? value.map(str).filter(Boolean).slice(0, 8) : [];
+
+export interface Plan {
+  goal: string;
+  wantsAnswer: boolean;
+  stages: string[];
+}
+
+export const parsePlan = (raw: string): Plan | null => {
+  const {acao, entendi, responder_no_fim: answer, etapas} = readObject(raw);
+  const stages = acao === 'planejar' ? readStages(etapas) : [];
+  return stages.length > 0
+    ? {goal: str(entendi), wantsAnswer: answer !== 'nao', stages}
+    : null;
+};
+
+/** The person wants to go on with the order that stopped. */
+export const parseResume = (raw: string): boolean =>
+  readObject(raw).acao === 'continuar';
+
+/** The part of a stage turn that is about the stages themselves. */
+export const parseStage = (
+  raw: string,
+): {
+  fits: boolean;
+  stages: string[];
+  keepRest: boolean;
+  finished: boolean;
+} => {
+  const {encaixa, etapas, resto, terminou} = readObject(raw);
+  return {
+    fits: encaixa !== 'nao',
+    stages: readStages(etapas),
+    keepRest: resto === 'manter',
+    finished: terminou === 'sim',
+  };
+};
+
 /** The steps of a "varios" answer, or null when it is anything else. */
 export const parseSequence = (raw: string): AndroidAction[] | null => {
   const json = firstObject(stripThinking(raw));
@@ -252,7 +393,8 @@ export const parseSequence = (raw: string): AndroidAction[] | null => {
   }
 };
 
-const ANSWER_START = /^\s*\{\s*"acao"\s*:\s*"responder"\s*,\s*"texto"\s*:\s*"/;
+const ANSWER_START =
+  /^\s*\{(?:\s*"(?:vejo|encaixa)"\s*:\s*"(?:[^"\\]|\\.)*"\s*,)*\s*"acao"\s*:\s*"responder"\s*,\s*"texto"\s*:\s*"/;
 
 /** What can be spoken so far of an answer still being written. */
 export const partialAnswer = (raw: string): string => {

@@ -224,6 +224,33 @@ describe('JarvisSession', () => {
     expect(listen).not.toHaveBeenCalled();
   });
 
+  it('stops at a tap halfway and listens to the correction', async () => {
+    const controller = new AbortController();
+    modelStore.acquireGeneration = jest.fn(async () => ({
+      engine: {},
+      signal: controller.signal,
+      abort: () => controller.abort(),
+      end: jest.fn(),
+    })) as unknown as typeof modelStore.acquireGeneration;
+    hears('me ajuda com o jornal', 'não, o outro botão');
+    const session = new JarvisSession();
+    const run = jest.mocked(runJarvisAgent);
+    run.mockReset();
+    run.mockImplementationOnce(async options => {
+      options.onStage?.(1, 2, 'abrir o jornal');
+      session.tap();
+      expect(options.signal.aborted).toBe(true);
+      return {answer: '', acted: true};
+    });
+    run.mockResolvedValueOnce({answer: 'Pronto.', acted: true});
+    await session.start();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1]![0].task).toBe('não, o outro botão');
+    expect(run.mock.calls[1]![0].history.at(-1)).toMatchObject({
+      answer: 'Parei no meio.',
+    });
+  });
+
   it('stops everything on the X', async () => {
     hears('conta uma história');
     const session = new JarvisSession();

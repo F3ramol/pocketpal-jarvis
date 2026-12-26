@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION_SUFFIX = '-jarvis.4'
+VERSION_SUFFIX = '-jarvis.7'
 WHISPER_FILE = 'cpp/jsi/RNWhisperJSI.cpp'
 WHISPER_HUNK = '''diff --git a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp b/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
 --- a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp

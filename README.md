@@ -19,9 +19,13 @@ Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo
 O modelo só entende o pedido e preenche uma ficha; o código executa e confere cada etapa.
 
 - **Tarefas prontas:** mensagem no WhatsApp, ligação, rota, vídeo, música e busca na Play Store. Ditas de forma clara, nem passam pelo modelo. Se faltar algo, ele pergunta ("Qual João?", "O que eu escrevo?").
-- **Vários passos de uma vez:** o modelo pode mandar até 4 passos numa resposta só, em vez de pensar de novo a cada toque. Se um falhar, ele para e olha a tela.
+- **Vários passos de uma vez:** o modelo pode mandar até 6 passos numa resposta só, em vez de pensar de novo a cada toque. Se um falhar, ele para e olha a tela.
+- **Etapas que se ajustam:** todo pedido para mexer no celular vira uma lista de etapas pequenas. A cada passo ele escreve o que vê, diz se a tela combina com a etapa e só pode tocar em itens que estão mesmo na tela; se apareceu algo inesperado, ele reescreve as etapas que faltam. O código não deixa ele parar no meio.
+- **Não se perde:** o código anota sozinho o que cada etapa já tentou, o que mudou na tela e quais botões não adiantam (depois de duas vezes, eles saem das opções). Um desvio entra antes das etapas que faltam, sem apagá-las. Se o plano esquecer um nome ou número do pedido, ele planeja de novo.
+- **Parar e corrigir:** toque na bolinha no meio de uma tarefa e fale "não, o outro botão" ou "continua". Ele retoma da mesma etapa, por até 30 minutos, mesmo que o Android feche o app.
+- **Ler página:** lê o texto de uma página inteira, rolando sozinho, e responde com um resumo.
 - **Bloco de notas:** ele anota o plano, o que descobriu e o que falta, e relê tudo a cada passo, em qualquer tarefa. Com "anota que..." a nota fica guardada; dá para ver e editar em **Configurações → Jarvis**.
-- **Lista de tarefas:** "faz X, depois Y" é feito um por vez.
+- **Decide sozinho:** o modelo escolhe entre conversar e usar o celular, e na mesma resposta já diz o que entendeu e as etapas.
 - **Tarefas novas sem APK novo:** edite `src/assistant/recipes/receitas.json` na `main`, aumente `versao` e toque em **Buscar tarefas novas**.
 - **Voz:** escolha a voz e arraste a velocidade em **Configurações → Jarvis**.
 - **Memória:** a conversa por voz fica no chat "Jarvis (voz)", e ele considera as últimas mensagens. Diga "nova conversa" para recomeçar.
@@ -29,7 +33,7 @@ O modelo só entende o pedido e preenche uma ficha; o código executa e confere 
 ## Compilar sem PC
 
 1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
-2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v3.1`.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v5`.
 3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
 
 O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.

@@ -20,6 +20,7 @@ A regra olha o texto do botão. Um botão sem nome, só com desenho ou com um no
 
 ## Privacidade
 
+- A tarefa parada no meio (pedido, etapas e notas) fica no celular até terminar, ser cancelada por voz ou outra tomar o lugar.
 - As notas guardadas ficam no celular, sem senha. Só um pedido seu cria ou apaga uma; um texto na tela não consegue.
 - Os contatos são lidos no celular, para achar o número. A conversa por voz fica salva no PocketPal até você apagar o chat.
 

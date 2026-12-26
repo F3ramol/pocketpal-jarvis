@@ -67,7 +67,9 @@ describe('sentences that need no model', () => {
 
 describe('splitTasks', () => {
   const understood = (part: string) =>
-    /^(liga a lanterna|abre o YouTube)$/.test(part);
+    /^(liga a lanterna|abre o YouTube|manda oi pra Ana|abre o Maps|toca Anitta)$/.test(
+      part,
+    );
 
   it('makes a list only when it is one', () => {
     expect(
@@ -82,6 +84,9 @@ describe('splitTasks', () => {
     ]);
     const message = 'manda mensagem pra Ana dizendo que depois eu passo aí';
     expect(splitTasks(message, understood)).toEqual([message]);
+    // One piece that needs thinking sends the whole order to the model.
+    const mixed = 'abre o Maps e me diz se tem trânsito';
+    expect(splitTasks(mixed, understood)).toEqual([mixed]);
     const names = 'quem são João e Maria';
     expect(splitTasks(names, understood)).toEqual([names]);
   });

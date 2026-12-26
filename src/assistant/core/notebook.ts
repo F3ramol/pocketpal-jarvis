@@ -1,4 +1,7 @@
-const MAX_DRAFT = 12;
+import {parseJob, type Job} from './job';
+import {normalize} from './text';
+
+const MAX_DRAFT = 30;
 const MAX_KEPT = 20;
 const MAX_CHARS = 200;
 
@@ -13,6 +16,11 @@ export interface Notes {
   readonly kept: readonly string[];
   write: (text: string) => void;
   keep: (text: string) => void;
+  /** A new order starts on a clean page, a resumed one on its own. */
+  clearDraft: (notes?: readonly string[]) => void;
+  /** The order being done, or stopped halfway. */
+  readonly job: Job | null;
+  saveJob: (job: Job | null) => void;
   /** Erases a kept note by its number, from 1. */
   erase: (number: number) => boolean;
 }
@@ -24,10 +32,24 @@ export interface Notes {
 export class Notebook implements Notes {
   draft: string[] = [];
 
+  private unsaved = '';
+
   constructor(
     private readonly load: () => string,
     private readonly save: (page: string) => void,
+    private readonly loadJob = () => this.unsaved,
+    private readonly storeJob = (job: string) => {
+      this.unsaved = job;
+    },
   ) {}
+
+  get job(): Job | null {
+    return parseJob(this.loadJob());
+  }
+
+  saveJob(job: Job | null): void {
+    this.storeJob(job ? JSON.stringify(job) : '');
+  }
 
   get kept(): string[] {
     return this.load().split('\n').map(tidy).filter(Boolean).slice(-MAX_KEPT);
@@ -56,24 +78,52 @@ export class Notebook implements Notes {
     return true;
   }
 
-  clearDraft(): void {
-    this.draft = [];
+  clearDraft(notes: readonly string[] = []): void {
+    this.draft = [...notes];
   }
 }
 
-export const renderDraft = ({draft}: Notes): string =>
-  draft.length > 0
-    ? `Seu bloco de notas:\n${draft.map(note => `- ${note}`).join('\n')}`
-    : '';
+/**
+ * The notepad may grow long, but the window may not: this shows the notes that
+ * have to do with `about`, then the newest, and says how many it left out.
+ */
+export const renderDraft = (
+  {draft}: Notes,
+  about = '',
+  limit = Infinity,
+): string => {
+  if (draft.length === 0) {
+    return '';
+  }
+  const words = new Set(
+    normalize(about)
+      .split(' ')
+      .filter(word => word.length > 2),
+  );
+  const ranked = draft.map((note, index) => ({
+    note,
+    index,
+    rank: normalize(note)
+      .split(' ')
+      .filter(word => words.has(word)).length,
+  }));
+  let room = limit;
+  const shown = [...ranked]
+    .sort((a, b) => b.rank - a.rank || b.index - a.index)
+    .filter(({note}) => {
+      room -= note.length + 3;
+      return room >= 0;
+    })
+    .sort((a, b) => a.index - b.index);
+  const hidden = draft.length - shown.length;
+  return [
+    'Seu bloco de notas:',
+    ...shown.map(({note}) => `- ${note}`),
+    ...(hidden > 0 ? [`(mais ${hidden} guardadas)`] : []),
+  ].join('\n');
+};
 
 export const renderKept = ({kept}: Notes): string =>
   kept.length > 0
     ? `Notas guardadas:\n${kept.map((note, i) => `${i + 1}. ${note}`).join('\n')}`
     : '';
-
-/**
- * Text on a screen could try to plant a lasting note. Only a request of the
- * person's own opens the kept page.
- */
-export const mayKeep = (task: string): boolean =>
-  /\b(?:anot|guard|lembr|memoriz|salv|esque[cç]|apag|nota)/i.test(task);

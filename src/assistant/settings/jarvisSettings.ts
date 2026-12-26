@@ -27,6 +27,8 @@ export class JarvisSettings {
   chatId: string | null = null;
   /** Notes Jarvis keeps, one per line; the person can edit them. */
   keptNotes = '';
+  /** An order stopped halfway, to go on with later. */
+  unfinishedJob = '';
   /** receitas.json as last downloaded. */
   recipesJson = '';
   /** Where the time of the last order went, for the settings card. */
@@ -52,6 +54,7 @@ export class JarvisSettings {
         'chatId',
         'recipesJson',
         'keptNotes',
+        'unfinishedJob',
       ],
       storage: AsyncStorage,
     }).then(
@@ -74,6 +77,9 @@ export class JarvisSettings {
   }
   setKeptNotes(value: string) {
     this.keptNotes = value;
+  }
+  setUnfinishedJob(value: string) {
+    this.unfinishedJob = value;
   }
   setRecipesJson(value: string) {
     this.recipesJson = value;

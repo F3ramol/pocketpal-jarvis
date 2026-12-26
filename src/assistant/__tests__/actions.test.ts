@@ -8,6 +8,7 @@ jest.mock('../native/AssistantBridge', () => ({
     ]),
     launchApp: jest.fn(async () => true),
     openUrl: jest.fn(async () => true),
+    openUrlIn: jest.fn(async () => true),
     waitForScreen: jest.fn(async () => true),
     readScreen: jest.fn(async () => 'App: X\n1 [botão] Enviar'),
     tap: jest.fn(),
@@ -39,6 +40,20 @@ describe('runAndroidAction', () => {
       message: 'WhatsApp aberto.',
       screen: undefined,
     });
+  });
+
+  it('looks words up in the browser that was asked for', async () => {
+    await runAndroidAction({
+      acao: 'abrir_site',
+      url: 'folha de sp',
+      app: 'WhatsApp',
+    });
+    expect(bridge.openUrlIn).toHaveBeenCalledWith(
+      'https://www.google.com/search?q=folha%20de%20sp',
+      'com.whatsapp',
+    );
+    await runAndroidAction({acao: 'abrir_site', url: 'folha.uol.com.br'});
+    expect(bridge.openUrl).toHaveBeenCalledWith('https://folha.uol.com.br');
   });
 
   it('does not wait for the screen when nobody will read it', async () => {

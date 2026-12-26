@@ -132,6 +132,9 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
     fun readScreen(promise: Promise) = onScreen(promise) { it.readScreen() }
 
     @ReactMethod
+    fun readPage(promise: Promise) = onScreen(promise) { it.readPage() }
+
+    @ReactMethod
     fun tap(target: String, confirmed: Boolean, promise: Promise) =
         onScreen(promise) { it.tap(target, confirmed).toMap() }
 

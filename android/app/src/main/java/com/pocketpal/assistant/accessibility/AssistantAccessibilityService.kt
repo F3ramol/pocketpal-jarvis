@@ -79,6 +79,37 @@ class AssistantAccessibilityService : AccessibilityService() {
         return out.toString()
     }
 
+    /**
+     * The sentences of a page over several screens, without menus and buttons,
+     * so that reading an article or the headlines takes one step.
+     */
+    fun readPage(): String {
+        val lines = LinkedHashSet<String>()
+        var app = ""
+        var size = 0
+        val start = SystemClock.uptimeMillis()
+        var screens = 0
+        while (screens < PAGE_SCREENS && size < PAGE_CHARS) {
+            val root = targetRoot() ?: break
+            app = appLabel(root.packageName?.toString().orEmpty())
+            val before = lines.size
+            for (item in itemsOf(root, PAGE_LINE)) {
+                val sentence = item.kind == Kind.TEXT || item.kind == Kind.BUTTON
+                if (sentence && item.label.length >= MIN_SENTENCE && lines.add(item.label)) size += item.label.length
+            }
+            if (lines.isEmpty() && SystemClock.uptimeMillis() - start < PAGE_LOAD_MS) {
+                // Still loading: there is nothing to scroll past yet.
+                Thread.sleep(300)
+                continue
+            }
+            screens++
+            if (lines.size == before && screens > 1) break
+            if (screens < PAGE_SCREENS && (scroll(true).status != "ok" || !waitForScreen(null, 900) && lines.isEmpty())) break
+        }
+        if (lines.isEmpty()) return ""
+        return "App: $app\n" + lines.joinToString("\n").take(PAGE_CHARS)
+    }
+
     private fun appLabel(pkg: String): String = try {
         val info = packageManager.getApplicationInfo(pkg, 0)
         packageManager.getApplicationLabel(info).toString()
@@ -101,7 +132,7 @@ class AssistantAccessibilityService : AccessibilityService() {
         return rootInActiveWindow
     }
 
-    private fun itemsOf(root: AccessibilityNodeInfo): List<Item> {
+    private fun itemsOf(root: AccessibilityNodeInfo, limit: Int = MAX_LABEL): List<Item> {
         val items = ArrayList<Item>()
         var visited = 0
         fun walk(node: AccessibilityNodeInfo, covered: Boolean) {
@@ -114,12 +145,12 @@ class AssistantAccessibilityService : AccessibilityService() {
             if (node.isClickable || node.isCheckable) {
                 val merged = mergedText(node)
                 val label = merged.ifEmpty { idLabel(node) }
-                if (label.isNotEmpty()) items.add(Item(node, Kind.BUTTON, clean(label), stateOf(node)))
+                if (label.isNotEmpty()) items.add(Item(node, Kind.BUTTON, clean(label, limit), stateOf(node)))
                 // The texts of a whole clickable page are worth listing apart.
-                inside = merged.length <= MAX_LABEL
+                inside = merged.length <= limit
             } else if (!covered) {
                 val text = ownText(node)
-                if (text.isNotEmpty()) items.add(Item(node, Kind.TEXT, clean(text)))
+                if (text.isNotEmpty()) items.add(Item(node, Kind.TEXT, clean(text, limit)))
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, inside) }
         }
@@ -180,9 +211,9 @@ class AssistantAccessibilityService : AccessibilityService() {
     private fun idLabel(node: AccessibilityNodeInfo): String =
         node.viewIdResourceName?.substringAfterLast('/')?.replace('_', ' ')?.trim().orEmpty()
 
-    private fun clean(text: String): String {
+    private fun clean(text: String, limit: Int = MAX_LABEL): String {
         val line = ScreenText.redact(text.replace(Regex("\\s+"), " ").trim())
-        return if (line.length > MAX_LABEL) line.take(MAX_LABEL) + "…" else line
+        return if (line.length > limit) line.take(limit) + "…" else line
     }
 
     // --- Finding ---
@@ -395,6 +426,12 @@ class AssistantAccessibilityService : AccessibilityService() {
         private const val MIN_TEXTS = 12
         private const val MAX_LABEL = 90
         private const val MAX_NODES = 1500
+        private const val PAGE_SCREENS = 4
+        private const val PAGE_CHARS = 3600
+        private const val PAGE_LINE = 260
+        private const val PAGE_LOAD_MS = 6000L
+        /** Shorter lines on a page are menus, dates and ads. */
+        private const val MIN_SENTENCE = 28
         private const val MIN_SCORE = 0.7
         private const val QUIET_MS = 200L
 

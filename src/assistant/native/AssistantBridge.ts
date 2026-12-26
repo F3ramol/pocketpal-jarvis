@@ -96,6 +96,8 @@ export const AssistantBridge = {
     Native ? Native.prepareMicrophone() : Promise.resolve(true),
 
   // --- Screen control ---
+  /** The sentences of a page over several screens; empty when none. */
+  readPage: (): Promise<string> => (Native ? Native.readPage() : unavailable()),
   readScreen: (): Promise<string> =>
     Native ? Native.readScreen() : unavailable(),
   tap: (target: string, confirmed: boolean): Promise<ActionResult> =>

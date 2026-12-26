@@ -9,6 +9,12 @@ export interface ActionReport {
   message: string;
   /** The screen afterwards, when the action may have changed it. */
   screen?: string;
+  /** The text of a page that was read. */
+  page?: string;
+  /** The item is not there; on a page still loading it may yet come. */
+  missing?: boolean;
+  /** The person said no. */
+  refused?: boolean;
 }
 
 /** Asks the person; resolves true only on an explicit yes. */
@@ -133,10 +139,38 @@ export const runAndroidAction = async (
         : fail(`O Android não abriu ${label}.`);
     }
     case 'abrir_site': {
-      const url = httpUrl(action.url);
-      return url && (await AssistantBridge.openUrl(url))
-        ? finish(`Abri ${url}.`, null, APP_START_MS)
-        : fail(`Não consegui abrir o endereço "${action.url}".`);
+      // Words instead of an address are something to look up.
+      const address = httpUrl(action.url);
+      if (!address && /^[a-z][\w+.-]*:/i.test(action.url)) {
+        return fail(`"${action.url}" não é um endereço da internet.`);
+      }
+      const url =
+        address ??
+        `https://www.google.com/search?q=${encodeURIComponent(action.url)}`;
+      const best = action.app
+        ? rankApps(action.app, await getApps())[0]
+        : undefined;
+      const browser =
+        best && best.score >= APP_MATCH_THRESHOLD
+          ? best.app.packageName
+          : undefined;
+      const opened =
+        (browser &&
+          (await AssistantBridge.openUrlIn(url, browser).catch(() => false))) ||
+        (await AssistantBridge.openUrl(url));
+      return opened
+        ? finish(
+            address ? `Abri ${url}.` : `Pesquisei "${action.url}" no Google.`,
+            null,
+            APP_START_MS,
+          )
+        : fail(`Não consegui abrir "${action.url}".`);
+    }
+    case 'ler_pagina': {
+      const page = await AssistantBridge.readPage();
+      return page
+        ? {ok: true, message: 'Li a página.', page}
+        : fail('Não achei texto para ler nesta página.', true);
     }
     case 'ler_tela':
       return {
@@ -151,7 +185,7 @@ export const runAndroidAction = async (
         action.alvo,
       );
       if (result === 'refused') {
-        return fail(REFUSED);
+        return {...(await fail(REFUSED)), refused: true};
       }
       switch (result.status) {
         case 'ok':
@@ -159,10 +193,13 @@ export const runAndroidAction = async (
         case 'blocked':
           return fail(BLOCKED);
         case 'not_found':
-          return fail(
-            `Nada na tela corresponde a "${action.alvo}". Use o número de um item da lista ou role a tela.`,
-            true,
-          );
+          return {
+            ...(await fail(
+              `Nada na tela corresponde a "${action.alvo}". Use o número de um item da lista ou role a tela.`,
+              true,
+            )),
+            missing: true,
+          };
         default:
           return fail(`O Android recusou o toque em "${action.alvo}".`, true);
       }
@@ -180,10 +217,13 @@ export const runAndroidAction = async (
         case 'blocked':
           return fail(BLOCKED);
         default:
-          return fail(
-            'Não achei um campo de texto. Toque primeiro no campo ou no ícone de busca.',
-            true,
-          );
+          return {
+            ...(await fail(
+              'Não achei um campo de texto. Toque primeiro no campo ou no ícone de busca.',
+              true,
+            )),
+            missing: true,
+          };
       }
     }
     case 'enter': {
@@ -193,7 +233,7 @@ export const runAndroidAction = async (
         'Enter, para enviar',
       );
       if (result === 'refused') {
-        return fail(REFUSED);
+        return {...(await fail(REFUSED)), refused: true};
       }
       return result.status === 'ok'
         ? finish('Enter pressionado.')
