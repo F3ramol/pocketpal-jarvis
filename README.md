@@ -24,16 +24,16 @@ O modelo só entende o pedido e preenche uma ficha; o código executa e confere 
 - **Não se perde:** o código anota sozinho o que cada etapa já tentou, o que mudou na tela e quais botões não adiantam (depois de duas vezes, eles saem das opções). Um desvio entra antes das etapas que faltam, sem apagá-las. Se o plano esquecer um nome ou número do pedido, ele planeja de novo.
 - **Parar e corrigir:** toque na bolinha no meio de uma tarefa e fale "não, o outro botão" ou "continua". Ele retoma da mesma etapa, por até 30 minutos, mesmo que o Android feche o app.
 - **Ler página:** lê o texto de uma página inteira, rolando sozinho, e responde com um resumo.
-- **Bloco de notas:** ele anota o plano, o que descobriu e o que falta, e relê tudo a cada passo, em qualquer tarefa. Com "anota que..." a nota fica guardada; dá para ver e editar em **Configurações → Jarvis**.
+- **Bloco de notas:** ele anota o plano, o que descobriu e o que falta, e relê tudo a cada passo, em qualquer tarefa. Com "anota que..." a nota fica guardada; dá para ver e editar em **Configurações → Pensar e lembrar**.
 - **Decide sozinho:** o modelo escolhe entre conversar e usar o celular, e na mesma resposta já diz o que entendeu e as etapas.
 - **Tarefas novas sem APK novo:** edite `src/assistant/recipes/receitas.json` na `main`, aumente `versao` e toque em **Buscar tarefas novas**.
-- **Voz:** escolha a voz e arraste a velocidade em **Configurações → Jarvis**.
+- **Voz:** escolha a voz e arraste a velocidade em **Configurações → Ouvir e falar**.
 - **Memória:** a conversa por voz fica no chat "Jarvis (voz)", e ele considera as últimas mensagens. Diga "nova conversa" para recomeçar.
 
 ## Compilar sem PC
 
 1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
-2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v5`.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v5.1`.
 3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
 
 O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.
@@ -41,9 +41,9 @@ O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Stor
 ## Primeira configuração
 
 1. Em **Modelos**, baixe ou importe (`+` → **Add Local Model**) um GGUF.
-2. Em **Configurações**, baixe o reconhecimento de voz (Whisper). O Small entende melhor nomes em inglês; o Base é mais rápido.
-3. No cartão **Jarvis**, na mesma tela, siga os passos pendentes. Eles somem quando ficam prontos.
-4. Toque para ligar o botão flutuante. Pode fechar o PocketPal.
+2. Em **Configurações → Ouvir e falar**, baixe o reconhecimento de voz (Whisper). O Small entende melhor nomes em inglês; o Base é mais rápido.
+3. No cartão **Jarvis**, no topo da mesma tela, siga o que aparece em **Falta para funcionar**. O que já foi feito vai para **Já configurado**, onde dá para rever.
+4. Toque em **Ligar a bolinha**. Pode fechar o PocketPal.
 
 No Android 13 ou mais novo, a Acessibilidade pode aparecer como "configuração restrita" para apps instalados por APK. Abra os detalhes do app, toque em ⋮ e em **Permitir configurações restritas**, e volte.
 

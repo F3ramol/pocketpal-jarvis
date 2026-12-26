@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION_SUFFIX = '-jarvis.7'
+VERSION_SUFFIX = '-jarvis.8'
 WHISPER_FILE = 'cpp/jsi/RNWhisperJSI.cpp'
 WHISPER_HUNK = '''diff --git a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp b/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
 --- a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
@@ -225,10 +225,20 @@ def patch_gradle(root: Path) -> None:
         gradle.write_text(text)
 
 
+def patch_settings(root: Path) -> None:
+    # On Android the Jarvis card downloads and picks the recognizer; the same
+    # list again further down only confuses.
+    with Source(root, 'src/screens/SettingsScreen/SettingsScreen.tsx') as s:
+        s.replace('''                {(asrStore.asrAvailable || voiceModeStore.supported) && (
+''', '''                {Platform.OS !== 'android' &&
+                  (asrStore.asrAvailable || voiceModeStore.supported) && (
+''')
+
+
 def main() -> None:
     root = Path(sys.argv[1])
     for step in (patch_entry, patch_speech, patch_model_store, patch_speech_stores,
-                 patch_voice_mode, patch_whisper, patch_gradle):
+                 patch_voice_mode, patch_whisper, patch_settings, patch_gradle):
         step(root)
     print('v2 aplicada: sessão em segundo plano, aviso de memória único e voz em português.')
 

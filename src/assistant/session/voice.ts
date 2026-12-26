@@ -29,6 +29,19 @@ export const rankPortugueseVoices = (voices: Voice[]): Voice[] => {
     .sort((a, b) => rank(b) - rank(a));
 };
 
+/** Google lists each speaker twice: one offline, one that needs internet. */
+export const voiceKey = (id: string): string =>
+  id.toLowerCase().replace(/-(local|network)$/, '');
+
+/** One entry per speaker; the offline one, which comes first, stays. */
+export const distinctVoices = (voices: Voice[]): Voice[] => {
+  const seen = new Set<string>();
+  return voices.filter(voice => {
+    const key = voiceKey(voice.id);
+    return !seen.has(key) && !!seen.add(key);
+  });
+};
+
 let systemVoices: Voice[] = [];
 
 /** The phone's Portuguese voices, the best one first. */
@@ -49,7 +62,7 @@ export const systemPortugueseVoice = async (): Promise<Voice | null> => {
   );
 };
 
-const speaksPortuguese = (voice: Voice): boolean =>
+export const speaksPortuguese = (voice: Voice): boolean =>
   voice.engine === 'supertonic' || /^(pt|por)/.test(locale(voice));
 
 /** Null only when the phone has no Portuguese voice at all. */
