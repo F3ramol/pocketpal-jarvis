@@ -6,7 +6,7 @@ import {assistant, derivedText, user} from '../../utils/chat';
 import type {MessageType} from '../../utils/types';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
-import type {Exchange} from './agent';
+import type {Exchange} from './talk';
 
 const TITLE = 'Jarvis (voz)';
 /** An older conversation is kept in the chat but no longer guides answers. */

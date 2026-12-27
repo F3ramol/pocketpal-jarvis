@@ -54,7 +54,9 @@ export const portugueseVoices = async (refresh = false): Promise<Voice[]> => {
 
 /** The voice the person picked, or the best one. */
 export const systemPortugueseVoice = async (): Promise<Voice | null> => {
-  const voices = await portugueseVoices();
+  const voices = (await portugueseVoices()).filter(
+    voice => !jarvisSettings.offline || !voice.requiresNetwork,
+  );
   return (
     voices.find(voice => voice.id === jarvisSettings.voiceId) ??
     voices[0] ??

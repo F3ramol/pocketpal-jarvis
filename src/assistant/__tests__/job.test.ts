@@ -65,7 +65,6 @@ describe('renderStages', () => {
 describe('a stopped order', () => {
   const job: Job = {
     task: 'x',
-    goal: '',
     wantsAnswer: true,
     done: [],
     ahead: ['a'],

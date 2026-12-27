@@ -14,10 +14,18 @@ export class JarvisSettings {
   continuous = false;
   /** Keep the models loaded while the bubble is on. */
   keepLoaded = true;
+  /** Nothing of Jarvis uses the internet; the models answer from memory. */
+  offline = false;
+  /** Before `offline`; false still means that nothing may leave the phone. */
+  webSearch = true;
   /** Extra words for the recognizer, separated by commas. */
   customWords = '';
-  /** Model used from the bubble; null follows the app's current model. */
+  /** The fast model, for almost everything; null follows the app's current. */
   modelId: string | null = null;
+  /** The strong one, loaded only for what is hard; null has none. */
+  strongModelId: string | null = null;
+  /** Why the strong one could not be loaded last time. */
+  strongProblem = '';
   /** The low-memory warning was accepted once. */
   memoryWarningAccepted = false;
   /** Portuguese was applied once to PocketPal's own voice settings. */
@@ -27,12 +35,18 @@ export class JarvisSettings {
   chatId: string | null = null;
   /** Notes Jarvis keeps, one per line; the person can edit them. */
   keptNotes = '';
+  /** What is known about the person, one fact per line. */
+  profile = '';
+  /** Orders that worked and how, as JSON. */
+  habits = '';
   /** An order stopped halfway, to go on with later. */
   unfinishedJob = '';
   /** receitas.json as last downloaded. */
   recipesJson = '';
   /** Where the time of the last order went, for the settings card. */
   lastCost = '';
+  /** What was thought and done for it, one line each. Stays on the phone. */
+  lastLog = '';
 
   readonly ready: Promise<void>;
 
@@ -45,10 +59,17 @@ export class JarvisSettings {
         'continuous',
         'keepLoaded',
         'customWords',
+        'offline',
+        'webSearch',
         'modelId',
+        'strongModelId',
+        'strongProblem',
+        'profile',
+        'habits',
         'memoryWarningAccepted',
         'portugueseApplied',
         'lastCost',
+        'lastLog',
         'voiceId',
         'speechRate',
         'chatId',
@@ -58,7 +79,11 @@ export class JarvisSettings {
       ],
       storage: AsyncStorage,
     }).then(
-      () => undefined,
+      () => {
+        if (!this.webSearch) {
+          this.setOffline(true);
+        }
+      },
       error => console.warn('[jarvis] settings not loaded:', error),
     );
   }
@@ -90,6 +115,23 @@ export class JarvisSettings {
   setKeepLoaded(value: boolean) {
     this.keepLoaded = value;
   }
+  setOffline(value: boolean) {
+    this.offline = value;
+    this.webSearch = true;
+  }
+  setStrongModelId(value: string | null) {
+    this.strongModelId = value;
+    this.strongProblem = '';
+  }
+  setStrongProblem(value: string) {
+    this.strongProblem = value;
+  }
+  setProfile(value: string) {
+    this.profile = value;
+  }
+  setHabits(value: string) {
+    this.habits = value;
+  }
   setCustomWords(value: string) {
     this.customWords = value;
   }
@@ -98,6 +140,9 @@ export class JarvisSettings {
   }
   acceptMemoryWarning() {
     this.memoryWarningAccepted = true;
+  }
+  setLastLog(value: string) {
+    this.lastLog = value;
   }
   setLastCost(value: string) {
     this.lastCost = value;

@@ -1,6 +1,5 @@
 import {parseFastCommand, parseNextStep} from '../core/commands';
 import {parseNumber} from '../core/number';
-import {parseAction, partialAnswer} from '../core/protocol';
 import {parseYesNo, riskOf} from '../core/sensitive';
 import {findApp} from '../core/text';
 import {
@@ -84,6 +83,21 @@ describe('fast commands', () => {
     expect(act(text)?.action).toEqual(action);
   }); // prettier-ignore
 
+  it.each([
+    'acessar o Firefox',
+    'Acessa o rirefox.',
+    'eu quero abrir o Firefox',
+    'entrar no Firefox',
+  ])('opens the app in "%s"', text => {
+    const all = [
+      ...apps,
+      {packageName: 'org.mozilla.firefox', label: 'Firefox'},
+    ];
+    expect(parseFastCommand(text, apps, now)).toMatchObject({
+      action: {acao: 'abrir_app', app: 'org.mozilla.firefox'},
+    });
+  });
+
   it('keeps the rest of a longer order for the model', () => {
     expect(act('abre o WhatsApp e manda oi pra Ana')).toMatchObject({
       action: {app: 'com.whatsapp'},
@@ -134,6 +148,11 @@ describe('fast commands', () => {
       alvo: 'Entrar',
     });
     expect(parseNextStep('pesquisa Anitta', apps)).toBeNull();
+    // Asked without a place, it is a question for Jarvis to answer.
+    expect(parseFastCommand('pesquisa o preço do dólar', apps)).toBeNull();
+    expect(parseFastCommand('pesquisa dólar no Google', apps)).toMatchObject({
+      action: {acao: 'abrir_site'},
+    });
     expect(parseNextStep('digita oi e envia', apps)).toBeNull();
     expect(parseNextStep('manda oi pra Ana', apps)).toBeNull();
   });
@@ -151,29 +170,6 @@ describe('fast commands', () => {
   it('reads numbers', () => {
     expect(parseNumber('vinte e cinco')).toBe(25);
     expect(parseNumber('12')).toBe(12);
-  });
-});
-
-describe('protocol', () => {
-  it('reads an action, even wrapped in other text', () => {
-    expect(parseAction('```json\n{"acao":"tocar","alvo":3}\n```')).toEqual({
-      acao: 'tocar',
-      alvo: '3',
-    });
-    expect(parseAction('Olá! Tudo bem?')).toEqual({
-      acao: 'responder',
-      texto: 'Olá! Tudo bem?',
-    });
-    expect(parseAction('{"acao":"explodir"}')).toBeNull();
-    expect(parseAction('{"acao":"tocar"')).toBeNull();
-  });
-
-  it('speaks an answer while it is still being written', () => {
-    expect(partialAnswer('{"acao":"responder","texto":"Oi, tu')).toBe('Oi, tu');
-    expect(partialAnswer('{"acao":"responder","texto":"a\\n\\u00e')).toBe(
-      'a\n',
-    );
-    expect(partialAnswer('{"acao":"tocar","alvo":"3"}')).toBe('');
   });
 });
 

@@ -1,4 +1,5 @@
 import {parseJob, type Job} from './job';
+import {isAboutPerson, withFact} from './profile';
 import {normalize} from './text';
 
 const MAX_DRAFT = 30;
@@ -14,6 +15,8 @@ export interface Notes {
   readonly draft: readonly string[];
   /** Kept until the person or the model erases it. */
   readonly kept: readonly string[];
+  /** What is known about the person. */
+  readonly profile: string;
   write: (text: string) => void;
   keep: (text: string) => void;
   /** A new order starts on a clean page, a resumed one on its own. */
@@ -33,6 +36,7 @@ export class Notebook implements Notes {
   draft: string[] = [];
 
   private unsaved = '';
+  private unsavedProfile = '';
 
   constructor(
     private readonly load: () => string,
@@ -41,7 +45,15 @@ export class Notebook implements Notes {
     private readonly storeJob = (job: string) => {
       this.unsaved = job;
     },
+    private readonly loadProfile = () => this.unsavedProfile,
+    private readonly storeProfile = (profile: string) => {
+      this.unsavedProfile = profile;
+    },
   ) {}
+
+  get profile(): string {
+    return this.loadProfile();
+  }
 
   get job(): Job | null {
     return parseJob(this.loadJob());
@@ -64,7 +76,9 @@ export class Notebook implements Notes {
 
   keep(text: string): void {
     const note = tidy(text);
-    if (note && !this.kept.includes(note)) {
+    if (isAboutPerson(note)) {
+      this.storeProfile(withFact(this.profile, note));
+    } else if (note && !this.kept.includes(note)) {
       this.save([...this.kept, note].slice(-MAX_KEPT).join('\n'));
     }
   }

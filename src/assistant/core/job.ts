@@ -18,7 +18,6 @@ export interface DoneStage {
  */
 export interface Job {
   task: string;
-  goal: string;
   wantsAnswer: boolean;
   done: DoneStage[];
   ahead: string[];

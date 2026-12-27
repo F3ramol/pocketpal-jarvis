@@ -4,11 +4,11 @@ import {
   type ActionReport,
   type Confirm,
 } from '../core/AndroidActions';
-import {isAndroidAction, parseAction} from '../core/protocol';
+import {toAction} from '../core/protocol';
 import {normalize} from '../core/text';
 import {AssistantBridge} from '../native/AssistantBridge';
+import {jarvisSettings} from '../settings/jarvisSettings';
 
-import {findContact, internationalNumber} from './contacts';
 import type {RecipeCall, Step} from './recipes';
 
 export type RecipeOutcome =
@@ -72,65 +72,29 @@ const fieldHolds = async (text: string): Promise<boolean> => {
 };
 
 /** Resolves every field to variables, or says what is missing. */
-const gather = async ({
-  recipe,
-  values,
-}: RecipeCall): Promise<Vars | RecipeOutcome> => {
+const gather = ({recipe, values}: RecipeCall): Vars | RecipeOutcome => {
   const vars: Vars = {};
-  for (const [field, {tipo, pergunta}] of Object.entries(recipe.campos)) {
+  for (const [field, {pergunta}] of Object.entries(recipe.campos)) {
     const value = values[field]?.trim();
     if (!value) {
       return {kind: 'ask', text: pergunta, field};
     }
     vars[field] = value;
-    if (tipo !== 'contato') {
-      continue;
-    }
-    let people;
-    try {
-      people = await findContact(value);
-    } catch {
-      return {
-        kind: 'stopped',
-        text: 'Preciso ver seus contatos. Permita em Configurações, Jarvis, no PocketPal.',
-      };
-    }
-    if (people.length === 0) {
-      return {
-        kind: 'ask',
-        text: `Não achei ${value} nos contatos. Qual é o nome?`,
-        field,
-      };
-    }
-    if (people.length > 1) {
-      const names = people.slice(0, 3).map(person => person.name);
-      return {
-        kind: 'ask',
-        text: `Qual deles: ${names.join(', ou ')}?`,
-        field,
-      };
-    }
-    const person = people[0]!;
-    vars[`${field}.nome`] = person.name;
-    vars[`${field}.telefone`] = person.number;
-    const needsNumber = JSON.stringify(recipe.passos).includes(
-      `{${field}.numero}`,
-    );
-    const number = internationalNumber(person.number);
-    if (needsNumber && !number) {
-      return {
-        kind: 'stopped',
-        text: `O número de ${person.name} está sem DDD nos contatos.`,
-      };
-    }
-    vars[`${field}.numero`] = number ?? '';
   }
   return vars;
 };
 
 const installed = async (packages: string[]): Promise<string | null> => {
-  const apps = new Set((await getApps()).map(app => app.packageName));
-  return packages.find(name => apps.has(name)) ?? null;
+  const apps = (await getApps()).filter(app =>
+    packages.includes(app.packageName),
+  );
+  const said = ` ${normalize(jarvisSettings.profile)} `;
+  const favorite = apps.find(app => said.includes(` ${normalize(app.label)} `));
+  return (
+    favorite?.packageName ??
+    packages.find(name => apps.some(app => app.packageName === name)) ??
+    null
+  );
 };
 
 /** Walks the steps, checking each one before the next. */
@@ -140,7 +104,7 @@ export const runRecipe = async (
   signal: AbortSignal,
   onStep: (title: string) => void = () => {},
 ): Promise<RecipeOutcome> => {
-  const gathered = await gather(call);
+  const gathered = gather(call);
   if ('kind' in gathered) {
     return gathered as RecipeOutcome;
   }
@@ -212,15 +176,9 @@ export const runRecipe = async (
             text: 'Toquei em enviar, mas não consegui confirmar. Dê uma olhada na tela.',
           };
     }
-    if ('ligar' in step || 'enviar' in step) {
+    if ('enviar' in step) {
       if (!allowed) {
         return failed('faltou a sua autorização.');
-      }
-      if ('ligar' in step) {
-        onStep('Ligando');
-        return (await AssistantBridge.call(fill(step.ligar, vars)))
-          ? null
-          : failed('o Android não fez a ligação.');
       }
       onStep('Enviando');
       let status = 'not_found';
@@ -230,14 +188,12 @@ export const runRecipe = async (
       }, signal);
       return status === 'ok' ? null : failed('não achei o botão de enviar.');
     }
-    const action = parseAction(
-      JSON.stringify(
-        Object.fromEntries(
-          Object.entries(step).map(([key, value]) => [key, fill(value, vars)]),
-        ),
+    const action = toAction(
+      Object.fromEntries(
+        Object.entries(step).map(([key, value]) => [key, fill(value, vars)]),
       ),
     );
-    if (!isAndroidAction(action)) {
+    if (!action) {
       return failed('passo inválido.');
     }
     const report = await runAndroidAction(action, confirm);

@@ -4,43 +4,78 @@ import {observer} from 'mobx-react';
 import {Button, TextInput} from 'react-native-paper';
 
 import {modelStore} from '../../store';
+import {ModelOrigin} from '../../utils/types';
+import {parseHabits} from '../core/habits';
 import {parseJob, pausedJob} from '../core/job';
 import {startNewChat} from '../session/chat';
 
 import {jarvisSettings} from './jarvisSettings';
-import {Block, Panel, Picker, Toggle, useTask} from './ui';
+import {Block, Hint, Panel, Picker, Toggle, useTask} from './ui';
 
 /** Picks whatever model PocketPal is using. */
 const SAME = 'same';
+/** No strong model: the fast one does everything. */
+const NONE = 'none';
 
 /** Who thinks, and what it remembers. */
 export const MemoryPanel = observer(() => {
   const {run, message} = useTask();
+  const learned = useTask();
   const models = modelStore.availableModels;
   const chosen = models.find(model => model.id === jarvisSettings.modelId);
+  const strong = models.filter(
+    model =>
+      model.origin !== ModelOrigin.REMOTE &&
+      model.id !== jarvisSettings.modelId,
+  );
+  const powerful = strong.find(
+    model => model.id === jarvisSettings.strongModelId,
+  );
+  const label = ({name, size}: (typeof models)[number]) =>
+    size > 0 ? `${name} (${(size / 1e9).toFixed(1)} GB)` : name;
+  const habits = parseHabits(jarvisSettings.habits).length;
   const notes = jarvisSettings.keptNotes
     .split('\n')
     .filter(line => line.trim()).length;
   const paused = pausedJob(parseJob(jarvisSettings.unfinishedJob));
   const summary = [
     chosen?.name ?? 'Mesmo modelo do chat',
+    ...(powerful ? [`poderoso: ${powerful.name}`] : []),
     notes === 0 ? 'nenhuma nota' : `${notes} ${notes === 1 ? 'nota' : 'notas'}`,
   ].join(', ');
 
   return (
     <Panel title="Pensar e lembrar" summary={summary} collapsible>
       <Block
-        title="Modelo"
-        hint="Quem entende seus pedidos. Os menores respondem mais rápido.">
+        title="Modelo rápido"
+        hint="Faz quase tudo: entende o pedido, mexe na tela e fala. Quanto menor, mais rápido.">
         <Picker
-          title="Modelo"
+          title="Modelo rápido"
           options={[
             {id: SAME, label: 'O mesmo do chat'},
-            ...models.map(({id, name}) => ({id, label: name})),
+            ...models.map(model => ({id: model.id, label: label(model)})),
           ]}
           value={chosen?.id ?? SAME}
           onChange={id => jarvisSettings.setModelId(id === SAME ? null : id)}
         />
+      </Block>
+      <Block
+        title="Modelo poderoso"
+        hint="Só entra quando o rápido trava, fica em dúvida ou o pedido é difícil. Carrega na hora e sai da memória no fim da conversa.">
+        <Picker
+          title="Modelo poderoso"
+          options={[
+            {id: NONE, label: 'Nenhum: o rápido faz tudo'},
+            ...strong.map(model => ({id: model.id, label: label(model)})),
+          ]}
+          value={powerful?.id ?? NONE}
+          onChange={id =>
+            jarvisSettings.setStrongModelId(id === NONE ? null : id)
+          }
+        />
+        {powerful && jarvisSettings.strongProblem ? (
+          <Hint>{jarvisSettings.strongProblem}</Hint>
+        ) : null}
       </Block>
       {paused ? (
         <Block
@@ -53,6 +88,37 @@ export const MemoryPanel = observer(() => {
           </Button>
         </Block>
       ) : null}
+      <Block
+        title="Sobre você"
+        hint="Uma coisa por linha. Ele usa para saber do que você gosta ou qual app prefere, e completa sozinho quando você conta. Fica só no celular.">
+        <TextInput
+          mode="outlined"
+          multiline
+          accessibilityLabel="Sobre você"
+          placeholder={'música: Spotify\nmoro em Campinas'}
+          value={jarvisSettings.profile}
+          onChangeText={jarvisSettings.setProfile}
+        />
+      </Block>
+      <Block
+        title="Caminhos aprendidos"
+        hint={
+          habits === 0
+            ? 'Quando uma tarefa dá certo, ele guarda o caminho e na próxima vez repete sem pensar.'
+            : `${habits} ${habits === 1 ? 'tarefa que ele repete' : 'tarefas que ele repete'} sem pensar. Se uma falhar, ele esquece sozinho.`
+        }>
+        {habits > 0 ? (
+          <Button
+            mode="outlined"
+            onPress={learned.run(async () => {
+              jarvisSettings.setHabits('');
+              return 'Esqueci todos.';
+            })}>
+            Esquecer todos
+          </Button>
+        ) : null}
+        {learned.message}
+      </Block>
       <Block
         title="Bloco de notas"
         hint="Uma nota por linha. Ele consulta em qualquer pedido. Também dá para dizer “anota que...”. Não guarde senhas.">

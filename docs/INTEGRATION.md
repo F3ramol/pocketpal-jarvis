@@ -10,16 +10,20 @@ Nenhum motor novo: LLM (`llama.rn`), reconhecimento (`whisper.rn`) e voz são os
 4. `core/endpoint.ts` percebe o fim da fala comparando com o ruído do ambiente.
 5. `session/recognizer.ts` transcreve em português com uma janela do tamanho da fala, em vez dos 30 s fixos, e corrige nomes de apps.
 6. `core/commands.ts` resolve ordens simples e `recipes/` as tarefas prontas. O resto vai para `session/agent.ts`.
-7. O agente escreve um JSON por passo. Uma gramática do llama.cpp impede formato inválido, então não depende de function calling.
+7. Se o pedido tem um caminho aprendido (`core/habits.ts`), `session/replay.ts` o repete. Senão, o modelo rápido diz o tipo do pedido em uma palavra e, na mesma conversa, escreve o conteúdo livremente. Uma gramática do llama.cpp limita só as escolhas (`core/telegram.ts`): a palavra e os comandos possíveis na tela.
 8. `core/AndroidActions.ts` executa pela ponte Kotlin e devolve a tela nova ao modelo.
 9. `session/voice.ts` fala o texto conforme ele é escrito.
 
 | Pasta | Conteúdo |
 |---|---|
 | `src/assistant/core` | regras sem React Native: comandos, protocolo, nomes, segurança |
-| `src/assistant/session/stages.ts` | pedido no celular em etapas: planejar, conferir se a tela combina, fazer, mudar as etapas que faltam |
+| `src/assistant/session/stages.ts` | pedido no celular em etapas: agir, conferir, mudar as etapas que faltam quando há motivo |
+| `src/assistant/session/turn.ts`, `strong.ts` | toda chamada aos dois modelos; o poderoso é um segundo contexto do `llama.rn`, carregado no primeiro uso |
+| `src/assistant/core/choice.ts` | certeza de uma escolha, pelas probabilidades dos tokens (`n_probs`) |
+| `src/assistant/core/profile.ts` | o que se sabe da pessoa |
+| `src/assistant/session/research.ts`, `src/assistant/search` | pesquisa feita pelo código, escolha das linhas que importam e a frase final, com os números conferidos |
 | `src/assistant/core/notebook.ts` | bloco de notas do modelo: rascunho da tarefa e notas guardadas |
-| `src/assistant/recipes` | tarefas prontas (`receitas.json`), quem as executa, contatos e lista de tarefas |
+| `src/assistant/recipes` | tarefas prontas (`receitas.json`), quem as executa e lista de tarefas |
 | `src/assistant/session` | microfone, reconhecimento, agente, voz e a sessão |
 | `src/assistant/settings` | cartão de configurações e o que fica salvo |
 | `android/.../overlay` | botão, island, serviço e tarefas |
@@ -49,7 +53,8 @@ Respostas que começam com `{` ficam temporariamente em buffer. Se não forem um
 - `TTSStore`, `ASRStore`: não descarregam em segundo plano enquanto o Jarvis precisa deles;
 - modo de voz do app: mesmo reconhecimento do botão, e a voz começa antes;
 - `whisper.rn`: passa a respeitar `audioCtx`, que declarava mas ignorava;
-- Gradle: versão `-jarvis.8` e só arm64.
+- `completionEngines.ts`: devolve as probabilidades que o `llama.rn` calcula e o PocketPal descartava;
+- Gradle: versão `-jarvis.12` e só arm64.
 
 Cada troca exige encontrar o trecho esperado; se o PocketPal mudar, o script para e mostra qual foi.
 

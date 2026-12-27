@@ -52,30 +52,24 @@ const Row = ({step}: {step: Step}) => (
   </View>
 );
 
-const canReadContacts = async () =>
-  PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_CONTACTS);
-
 /** Turns Jarvis on, and shows only what still stands in the way. */
 export const SetupPanel = observer(() => {
   const navigation = useNavigation<NavigationProp<Record<string, undefined>>>();
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [unknown, setUnknown] = useState(false);
   const [mic, setMic] = useState(false);
-  const [people, setPeople] = useState(false);
   const [hasVoice, setHasVoice] = useState(true);
 
   const refresh = useCallback(async () => {
-    const [nextStatus, micGranted, contacts, voices] = await Promise.all([
+    const [nextStatus, micGranted, voices] = await Promise.all([
       AssistantBridge.getStatus().catch(() => null),
       // One check that fails must not hide what the others found.
       isMicGranted().catch(() => false),
-      canReadContacts().catch(() => false),
       portugueseVoices(true).catch(() => null),
     ]);
     setStatus(nextStatus);
     setUnknown(nextStatus === null);
     setMic(micGranted);
-    setPeople(contacts);
     setHasVoice(voices?.length !== 0);
   }, []);
   const {run, message} = useTask(refresh);
@@ -93,20 +87,6 @@ export const SetupPanel = observer(() => {
   const allowMic = run(async () => {
     if (mic || (await ensureMicPermission()) === 'blocked') {
       await openMicSettings();
-    }
-  });
-
-  const allowPeople = run(async () => {
-    if (people) {
-      return AssistantBridge.openAppDetails();
-    }
-    const {READ_CONTACTS, CALL_PHONE} = PermissionsAndroid.PERMISSIONS;
-    const answers = await PermissionsAndroid.requestMultiple([
-      READ_CONTACTS,
-      CALL_PHONE,
-    ]);
-    if (answers[READ_CONTACTS] === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
-      await AssistantBridge.openAppDetails();
     }
   });
 
@@ -181,14 +161,6 @@ export const SetupPanel = observer(() => {
         action: 'Desbloquear',
         onPress: run(AssistantBridge.openAppDetails),
       },
-    },
-    {
-      title: 'Contatos e ligações',
-      hint: 'Para mandar mensagem e ligar pelo nome. Os contatos não saem do celular.',
-      done: people,
-      needed: false,
-      action: 'Permitir',
-      onPress: allowPeople,
     },
     {
       title: 'Bateria sem restrições',

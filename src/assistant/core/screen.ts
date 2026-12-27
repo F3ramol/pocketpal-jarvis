@@ -15,6 +15,46 @@ export const screenKey = (screen: string): string =>
     .map(line => itemLabel(line).replace(/\d+/g, '#'))
     .join('\n');
 
+/**
+ * Whether the place itself (the app, its texts, a filled field) already shows
+ * what a stage is about. A button does not count: seeing "Entrar" is not
+ * having entered.
+ */
+export const showsStage = (
+  screen: string | undefined,
+  stage: string,
+): boolean => {
+  // The first word says what to do; the others, with what.
+  const words = normalize(stage)
+    .split(' ')
+    .slice(1)
+    .filter(word => word.length > 3);
+  const [app = '', ...items] = (screen ?? '').split('\n');
+  const place = normalize(
+    [
+      app.replace(/^App: /, ''),
+      ...items.filter(line => /^\d+ \[(?:texto|campo)\]/.test(line)),
+    ].join(' '),
+  );
+  const shown = words.filter(word => place.includes(word)).length;
+  return words.length > 0 && shown * 2 >= words.length;
+};
+
+/**
+ * Whether anything on the screen has to do with a stage. When nothing does,
+ * something else may be in the way, and it is worth asking the model.
+ */
+export const mentionsStage = (
+  screen: string | undefined,
+  stage: string,
+): boolean => {
+  const plain = normalize(screen ?? '');
+  return normalize(stage)
+    .split(' ')
+    .filter(word => word.length > 3)
+    .some(word => plain.includes(word.slice(0, 5)));
+};
+
 export interface ScreenChange {
   /** For the model, in one line. Empty when nothing changed. */
   text: string;

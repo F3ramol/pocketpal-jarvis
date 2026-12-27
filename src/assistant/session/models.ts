@@ -13,8 +13,9 @@ import {applyDownloadedRecipes} from '../recipes/recipes';
 import {jarvisRuntime} from '../runtime';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
-import {warmPrompt, type Exchange} from './agent';
 import {applyPortugueseDefaults} from './defaults';
+import {hasStrong} from './strong';
+import {warmPrompt, type Exchange} from './talk';
 import {loadVoice} from './voice';
 
 /** Shown to the person as is. */
@@ -37,12 +38,14 @@ export const prepareStores = (): Promise<void> => {
 };
 
 const chooseModel = (): Model | undefined => {
-  const available = modelStore.availableModels;
-  const local = available.filter(m => m.origin !== ModelOrigin.REMOTE);
+  const local = modelStore.availableModels.filter(
+    m => m.origin !== ModelOrigin.REMOTE,
+  );
+  const available = jarvisSettings.offline ? local : modelStore.availableModels;
   return (
     available.find(m => m.id === jarvisSettings.modelId) ??
     available.find(m => m.id === modelStore.activeModelId) ??
-    modelStore.lastUsedModel ??
+    available.find(m => m.id === modelStore.lastUsedModel?.id) ??
     local[0]
   );
 };
@@ -54,12 +57,17 @@ const loadModel = async (): Promise<void> => {
   const wanted = chooseModel();
   if (
     modelStore.engine &&
+    !(jarvisSettings.offline && !wanted) &&
     (!wanted || modelStore.activeModelId === wanted.id)
   ) {
     return;
   }
   if (!wanted) {
-    throw new JarvisError('Baixe um modelo no PocketPal primeiro.');
+    throw new JarvisError(
+      jarvisSettings.offline
+        ? 'No modo offline preciso de um modelo baixado no celular.'
+        : 'Baixe um modelo no PocketPal primeiro.',
+    );
   }
   await modelStore.selectModel(wanted);
   if (!modelStore.engine) {
@@ -84,6 +92,7 @@ const warm = async (history: Exchange[]): Promise<void> => {
       lease.engine,
       toJS(modelStore.activeModel?.stopWords),
       history,
+      hasStrong(),
     );
   } catch (error) {
     console.warn('[jarvis] prompt warm-up failed:', error);

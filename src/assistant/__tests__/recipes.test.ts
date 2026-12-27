@@ -1,11 +1,11 @@
 import {_resetAppsForTests} from '../core/AndroidActions';
 import {AssistantBridge} from '../native/AssistantBridge';
-import {_resetContactsForTests, internationalNumber} from '../recipes/contacts';
 import builtIn from '../recipes/receitas.json';
 import {
   matchRecipe,
   parseRecipeBook,
-  parseRecipeCall,
+  recipeAction,
+  recipeNamed,
 } from '../recipes/recipes';
 import {runRecipe} from '../recipes/runRecipe';
 import {splitTasks} from '../recipes/tasks';
@@ -15,17 +15,10 @@ jest.mock('../native/AssistantBridge', () => ({
     listApps: jest.fn(async () => [
       {packageName: 'com.whatsapp', label: 'WhatsApp'},
     ]),
-    listContacts: jest.fn(async () => [
-      {name: 'Ana Paula', number: '+5511988887777'},
-      {name: 'João Silva', number: '11 97777-6666'},
-      {name: 'João Souza', number: '+5511966665555'},
-      {name: 'Vizinho', number: '3333-4444'},
-    ]),
     openUrlIn: jest.fn(async () => true),
     waitForScreen: jest.fn(async () => true),
     readScreen: jest.fn(),
     tap: jest.fn(async () => ({status: 'ok'})),
-    call: jest.fn(async () => true),
   },
 }));
 
@@ -37,12 +30,6 @@ const empty = 'App: WhatsApp\n1 [campo] Mensagem\n2 [botão] Voz';
 
 describe('sentences that need no model', () => {
   it.each([
-    ['manda mensagem pra Ana no WhatsApp dizendo que chego às 8', 'mensagem_whatsapp', {quem: 'Ana', texto: 'chego às 8'}],
-    ['Manda uma mensagem no zap para minha mãe, dizendo: boa noite', 'mensagem_whatsapp', {quem: 'minha mãe', texto: 'boa noite'}],
-    ['manda vou para casa agora para o João no WhatsApp', 'mensagem_whatsapp', {quem: 'o João', texto: 'vou para casa agora'}],
-    ['avisa a Ana no zap que atrasei', 'mensagem_whatsapp', {quem: 'Ana', texto: 'atrasei'}],
-    ['manda mensagem pra Ana', 'mensagem_whatsapp', {quem: 'Ana'}],
-    ['liga pro João Silva', 'ligar', {quem: 'João Silva'}],
     ['me leva até o aeroporto de Guarulhos', 'rota', {lugar: 'aeroporto de Guarulhos'}],
     ['como chego na Avenida Paulista', 'rota', {lugar: 'Avenida Paulista'}],
     ['toca Legião Urbana no Spotify', 'tocar_musica', {busca: 'Legião Urbana'}],
@@ -55,8 +42,9 @@ describe('sentences that need no model', () => {
   }); // prettier-ignore
 
   it.each([
-    'manda mensagem pra Ana no Telegram',
-    'manda uma foto pra Ana no WhatsApp',
+    'manda mensagem pra Ana no WhatsApp',
+    'liga pra Ana',
+    'acessar o Firefox',
     'liga a televisão',
     'toca no botão azul',
     'quanto custa mandar mensagem para fora',
@@ -92,28 +80,55 @@ describe('splitTasks', () => {
   });
 });
 
+// A task that sends something may still come in a new recipe file.
+const {receitas} = parseRecipeBook({
+  versao: 9,
+  receitas: [
+    {
+      nome: 'recado',
+      descricao: 'manda um recado',
+      campos: {
+        lugar: {pergunta: 'Para onde?'},
+        texto: {pergunta: 'O que eu escrevo?'},
+      },
+      frases: ['recado em {lugar}: {texto}'],
+      passos: [
+        {perguntar: 'Mando "{texto}" para {lugar}?'},
+        {abrir: 'https://x.example/{texto}', pacotes: ['com.whatsapp']},
+        {campo_com: '{texto}'},
+        {enviar: 'Enviar'},
+        {campo_sem: '{texto}'},
+      ],
+      feito: 'Enviei.',
+    },
+  ],
+});
+
 describe('runRecipe', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     _resetAppsForTests();
-    _resetContactsForTests();
   });
-  const message = (values: Record<string, string>) => ({
-    ...parseRecipeCall('{"acao":"mensagem_whatsapp"}')!,
+  const note = (values: Record<string, string>) => ({
+    recipe: receitas[0]!,
     values,
   });
 
-  it('asks with the full name, sends and checks', async () => {
+  it('says what was filled, and "?" for what was not', () => {
+    expect(recipeAction(note({texto: 'oi'}))).toBe('recado ? | oi');
+    expect(recipeAction(note({}))).toBe('recado');
+    expect(recipeNamed('conversar')).toBeUndefined();
+  });
+
+  it('asks, sends and checks', async () => {
     bridge.readScreen.mockResolvedValueOnce(filled).mockResolvedValue(empty);
     const confirm = jest.fn(async () => true);
     await expect(
-      runRecipe(message({quem: 'ana', texto: 'chego às 8'}), confirm, signal),
-    ).resolves.toEqual({kind: 'done', text: 'Enviei para Ana Paula.'});
-    expect(confirm).toHaveBeenCalledWith(
-      'Posso mandar "chego às 8" para Ana Paula?',
-    );
+      runRecipe(note({lugar: 'grupo', texto: 'chego às 8'}), confirm, signal),
+    ).resolves.toEqual({kind: 'done', text: 'Enviei.'});
+    expect(confirm).toHaveBeenCalledWith('Mando "chego às 8" para grupo?');
     expect(bridge.openUrlIn).toHaveBeenCalledWith(
-      'https://api.whatsapp.com/send?phone=5511988887777&text=chego%20%C3%A0s%208',
+      'https://x.example/chego%20%C3%A0s%208',
       'com.whatsapp',
     );
     expect(bridge.tap).toHaveBeenCalledTimes(1);
@@ -121,7 +136,7 @@ describe('runRecipe', () => {
 
   it('does nothing without a yes', async () => {
     const outcome = await runRecipe(
-      message({quem: 'Ana', texto: 'oi'}),
+      note({lugar: 'grupo', texto: 'oi'}),
       async () => false,
       signal,
     );
@@ -130,37 +145,36 @@ describe('runRecipe', () => {
     expect(bridge.tap).not.toHaveBeenCalled();
   });
 
-  it('asks which one, who, and what', async () => {
-    const yes = async () => true;
+  it('asks for what is missing', async () => {
     await expect(
-      runRecipe(message({quem: 'João', texto: 'oi'}), yes, signal),
-    ).resolves.toMatchObject({
+      runRecipe(note({lugar: 'grupo'}), async () => true, signal),
+    ).resolves.toEqual({
       kind: 'ask',
-      field: 'quem',
-      text: expect.stringContaining('João Silva, ou João Souza'),
+      field: 'texto',
+      text: 'O que eu escrevo?',
     });
-    await expect(
-      runRecipe(message({quem: 'Ana'}), yes, signal),
-    ).resolves.toMatchObject({kind: 'ask', field: 'texto'});
-    await expect(
-      runRecipe(message({quem: 'Zuleica', texto: 'oi'}), yes, signal),
-    ).resolves.toMatchObject({kind: 'ask', field: 'quem'});
-    await expect(
-      runRecipe(message({quem: 'Vizinho', texto: 'oi'}), yes, signal),
-    ).resolves.toMatchObject({kind: 'stopped'});
   });
 });
 
 describe('recipe file', () => {
-  it('refuses to send or call without asking', () => {
-    const raw = JSON.parse(JSON.stringify(builtIn)) as typeof builtIn;
-    raw.receitas[0]!.passos.shift();
-    expect(() => parseRecipeBook(raw)).toThrow('perguntar antes');
+  it('refuses to send without asking', () => {
+    const file = {
+      versao: 9,
+      receitas: [
+        {
+          nome: 'recado',
+          descricao: 'manda',
+          campos: {texto: {pergunta: 'O quê?'}},
+          frases: ['recado {texto}'],
+          passos: [{enviar: 'Enviar'}],
+          feito: '',
+        },
+      ],
+    };
+    expect(() => parseRecipeBook(file)).toThrow('perguntar antes');
   });
 
-  it('completes Brazilian numbers', () => {
-    expect(internationalNumber('(011) 98888-7777')).toBe('5511988887777');
-    expect(internationalNumber('+1 415 555 0100')).toBe('14155550100');
-    expect(internationalNumber('98888-7777')).toBeNull();
+  it('knows nothing of people: no calls, no messages, no contacts', () => {
+    expect(JSON.stringify(builtIn)).not.toMatch(/contato|ligar|mensagem/i);
   });
 });

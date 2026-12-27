@@ -7,6 +7,9 @@ const SOURCE =
 
 /** Only when the person asks. Returns whether something new came. */
 export const updateRecipes = async (): Promise<boolean> => {
+  if (jarvisSettings.offline) {
+    throw new Error('Desligue o modo offline para buscar.');
+  }
   const response = await fetch(`${SOURCE}?t=${Date.now()}`);
   if (!response.ok) {
     throw new Error(`O GitHub respondeu ${response.status}.`);

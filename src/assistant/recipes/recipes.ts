@@ -1,4 +1,4 @@
-import {isAndroidAction, parseAction} from '../core/protocol';
+import {toAction} from '../core/protocol';
 
 import builtIn from './receitas.json';
 
@@ -12,8 +12,6 @@ export type Step =
   | {perguntar: string}
   | {abrir: string; pacotes?: string[]}
   | {musica: string; pacotes: string[]}
-  /** Calls a number. Needs a `perguntar` before it. */
-  | {ligar: string}
   /** Taps a sending button. Needs a `perguntar` before it. */
   | {enviar: string}
   /** Waits until a text field holds, or no longer holds, this text. */
@@ -28,14 +26,12 @@ export type Step =
     >);
 
 export interface Field {
-  tipo: 'texto' | 'contato';
   pergunta: string;
 }
 
 export interface Recipe {
   nome: string;
   descricao: string;
-  exemplo: Record<string, string>;
   campos: Record<string, Field>;
   frases: RegExp[];
   passos: Step[];
@@ -54,8 +50,9 @@ export interface RecipeBook {
 
 /** More than this would make the model's prompt long, and it slow. */
 const MAX_RECIPES = 20;
+/** The other kinds of order the model chooses from. */
 const RESERVED =
-  /^(responder|abrir_app|abrir_site|tocar|digitar|enter|rolar|voltar|inicio|ler_tela|ler_pagina|planejar|sistema|anotar|guardar|apagar_nota|varios)$/;
+  /^(conversar|pensar|pesquisar|fazer|ver|calcular|anotar|apagar|perguntar|continuar)$/;
 
 const ACCENTS: Record<string, string> = {
   a: '[aáàâã]',
@@ -64,13 +61,6 @@ const ACCENTS: Record<string, string> = {
   o: '[oóôõ]',
   u: '[uúü]',
   c: '[cç]',
-};
-
-/** A contact's name ends where the rest of the sentence begins. */
-const CAPTURE: Record<Field['tipo'], string> = {
-  contato:
-    '((?:(?![\\s,]+(?:no|na|pelo|pela|via|que|dizendo|falando|escrito|com)\\s)[^\\n])+?)',
-  texto: '([^\\n]+)',
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -92,12 +82,11 @@ const compile = (
     .split(/\{(\w+)\}/)
     .map((part, i) => {
       if (i % 2 === 1) {
-        const field = fields[part];
-        if (!field) {
+        if (!fields[part]) {
           throw new Error(`campo desconhecido: ${part}`);
         }
         names.push(part);
-        return `(?<${part}>${CAPTURE[field.tipo].slice(1)}`;
+        return `(?<${part}>[^\\n]+)`;
       }
       return part
         .replace(/\[[^\]]*\]|[aeiouc]/g, m => ACCENTS[m] ?? m)
@@ -130,15 +119,15 @@ const isStep = (step: unknown): step is Step => {
     return Array.isArray(step.pacotes);
   }
   if ('acao' in step) {
-    return isAndroidAction(parseAction(JSON.stringify(step)));
+    return toAction(step) !== null;
   }
-  return ['perguntar', 'ligar', 'enviar', 'campo_com', 'campo_sem'].some(
+  return ['perguntar', 'enviar', 'campo_com', 'campo_sem'].some(
     key => key in step,
   );
 };
 
 const toRecipe = (raw: unknown, terms: Record<string, string>): Recipe => {
-  if (!isObject(raw) || !isObject(raw.campos) || !isObject(raw.exemplo)) {
+  if (!isObject(raw) || !isObject(raw.campos)) {
     throw new Error('receita incompleta');
   }
   const {nome, descricao, feito, frases, passos} = raw;
@@ -156,9 +145,9 @@ const toRecipe = (raw: unknown, terms: Record<string, string>): Recipe => {
     throw new Error(`receita inválida: ${String(nome)}`);
   }
   const asks = passos.findIndex(step => 'perguntar' in step);
-  const acts = passos.findIndex(step => 'enviar' in step || 'ligar' in step);
+  const acts = passos.findIndex(step => 'enviar' in step);
   if (acts >= 0 && (asks < 0 || asks > acts)) {
-    throw new Error(`${nome}: enviar e ligar precisam perguntar antes`);
+    throw new Error(`${nome}: enviar precisa perguntar antes`);
   }
   const campos: Record<string, Field> = {};
   for (const [key, field] of Object.entries(raw.campos)) {
@@ -170,17 +159,13 @@ const toRecipe = (raw: unknown, terms: Record<string, string>): Recipe => {
     ) {
       throw new Error(`${nome}: campo inválido`);
     }
-    campos[key] = {
-      tipo: field.tipo === 'contato' ? 'contato' : 'texto',
-      pergunta: field.pergunta,
-    };
+    campos[key] = {pergunta: field.pergunta};
   }
   return {
     nome,
     descricao,
     feito,
     campos,
-    exemplo: raw.exemplo as Record<string, string>,
     frases: frases.map(phrase => compile(String(phrase), terms, campos)),
     passos,
   };
@@ -244,56 +229,20 @@ export const matchRecipe = (order: string): RecipeCall | null => {
   return null;
 };
 
-/** The model's {"acao":"<recipe>", ...}. */
-export const parseRecipeCall = (raw: string): RecipeCall | null => {
-  const start = raw.indexOf('{');
-  const end = raw.lastIndexOf('}');
-  if (start < 0 || end < start) {
-    return null;
+export const recipeNamed = (name: string): Recipe | undefined =>
+  book.receitas.find(recipe => recipe.nome === name);
+
+const callLine = (recipe: Recipe, values: Record<string, string>): string => {
+  const fields = Object.keys(recipe.campos).map(key => values[key] || '?');
+  while (fields.at(-1) === '?') {
+    fields.pop();
   }
-  try {
-    const call = JSON.parse(raw.slice(start, end + 1)) as Record<
-      string,
-      unknown
-    >;
-    const recipe = book.receitas.find(r => r.nome === call.acao);
-    if (!recipe) {
-      return null;
-    }
-    const values: Record<string, string> = {};
-    for (const key of Object.keys(recipe.campos)) {
-      if (typeof call[key] === 'string') {
-        values[key] = (call[key] as string).trim();
-      }
-    }
-    return {recipe, values};
-  } catch {
-    return null;
-  }
+  return `${recipe.nome} ${fields.join(' | ')}`.trim();
 };
 
 export const recipeAction = ({recipe, values}: RecipeCall): string =>
-  JSON.stringify({acao: recipe.nome, ...values});
+  callLine(recipe, values);
 
-/** The lines of the model's prompt that teach it the recipes. */
+/** The lines of the model's manual that teach it the recipes. */
 export const recipePrompt = (): string =>
-  book.receitas
-    .map(
-      recipe =>
-        `${JSON.stringify({acao: recipe.nome, ...recipe.exemplo})} ${recipe.descricao}.`,
-    )
-    .join('\n');
-
-/** Their part of the grammar. No field is required: a missing one is asked. */
-export const recipeSchemas = () =>
-  book.receitas.map(recipe => ({
-    type: 'object',
-    properties: {
-      acao: {const: recipe.nome},
-      ...Object.fromEntries(
-        Object.keys(recipe.campos).map(key => [key, {type: 'string'}]),
-      ),
-    },
-    required: ['acao'],
-    additionalProperties: false,
-  }));
+  book.receitas.map(({nome, descricao}) => `${nome}: ${descricao}`).join('\n');

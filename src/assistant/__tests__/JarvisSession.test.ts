@@ -9,6 +9,7 @@ import {JarvisSession} from '../session/JarvisSession';
 import {listen} from '../session/microphone';
 import {transcribe} from '../session/recognizer';
 import {openSpeaker} from '../session/voice';
+import {jarvisSettings} from '../settings/jarvisSettings';
 
 jest.mock('../../utils/asrMicPermission', () => ({
   isMicGranted: jest.fn(async () => true),
@@ -37,6 +38,11 @@ jest.mock('../session/chat', () => ({
 }));
 jest.mock('../recipes/runRecipe', () => ({runRecipe: jest.fn()}));
 jest.mock('../session/agent', () => ({runJarvisAgent: jest.fn()}));
+jest.mock('../session/strong', () => ({
+  hasStrong: () => false,
+  openStrong: jest.fn(),
+  closeStrong: jest.fn(async () => {}),
+}));
 jest.mock('../session/microphone', () => ({listen: jest.fn()}));
 jest.mock('../session/recognizer', () => ({transcribe: jest.fn()}));
 jest.mock('../session/voice', () => ({openSpeaker: jest.fn()}));
@@ -129,38 +135,30 @@ describe('JarvisSession', () => {
   });
 
   it('asks for what is missing and goes on with the answer', async () => {
-    hears(
-      'manda mensagem pra Ana no WhatsApp e depois abre o YouTube',
-      'cheguei',
-    );
+    hears('me leva até o centro e depois abre o YouTube', 'da cidade');
     jest
       .mocked(runRecipe)
       .mockResolvedValueOnce({
         kind: 'ask',
-        text: 'O que eu escrevo?',
-        field: 'texto',
+        text: 'Que centro?',
+        field: 'lugar',
       })
-      .mockResolvedValueOnce({kind: 'done', text: 'Enviei para Ana.'});
+      .mockResolvedValueOnce({kind: 'done', text: 'Aqui está.'});
     await new JarvisSession().start();
     expect(jest.mocked(runRecipe).mock.calls[1]![0].values).toEqual({
-      quem: 'Ana',
-      texto: 'cheguei',
+      lugar: 'da cidade',
     });
     expect(runAndroidAction).toHaveBeenCalledTimes(1);
     expect(runJarvisAgent).not.toHaveBeenCalled();
-    expect(spoken).toEqual([
-      'O que eu escrevo?',
-      'Enviei para Ana.',
-      'Abrindo YouTube.',
-    ]);
+    expect(spoken).toEqual(['Que centro?', 'Aqui está.', 'Abrindo YouTube.']);
     expect(saveExchange).toHaveBeenCalledTimes(3);
   });
 
   it('hands a failed recipe to the model, and gives it the chat', async () => {
     const before = [{user: 'oi', answer: 'Oi!'}];
     jest.mocked(loadExchanges).mockResolvedValueOnce(before);
-    hears('liga pra Ana');
-    const report = {ok: false, message: 'ligar: falhou'};
+    hears('toca Anitta no Spotify');
+    const report = {ok: false, message: 'tocar_musica: falhou'};
     jest.mocked(runRecipe).mockResolvedValueOnce({kind: 'failed', report});
     jest
       .mocked(runJarvisAgent)
@@ -184,6 +182,44 @@ describe('JarvisSession', () => {
     expect(allowed).toBe(true);
     expect(spoken).toEqual(['Posso tocar em Enviar?', 'Enviei.']);
     expect(states()).toContain('confirm');
+  });
+
+  it('asks the person in the middle of an order and hands over the answer', async () => {
+    hears('manda oi pra Ana', 'a Ana Paula');
+    let reply: string | null | undefined;
+    jest.mocked(runJarvisAgent).mockImplementation(async options => {
+      reply = await options.askPerson?.('Qual Ana?');
+      return {answer: 'Pronto.', acted: true};
+    });
+    await new JarvisSession().start();
+    expect(reply).toBe('a Ana Paula');
+    expect(spoken).toEqual(['Qual Ana?']);
+    expect(listen).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes straight to a way it knows, first step included', async () => {
+    const order = 'abre o YouTube e entra nos gatos';
+    jarvisSettings.setHabits(
+      JSON.stringify([
+        {
+          order,
+          steps: [{acao: 'abrir_app', app: 'YouTube'}],
+          wantsAnswer: false,
+          used: 1,
+          at: 0,
+        },
+      ]),
+    );
+    hears(order);
+    jest
+      .mocked(runJarvisAgent)
+      .mockResolvedValue({answer: 'Pronto.', acted: true});
+    await new JarvisSession().start();
+    expect(runAndroidAction).not.toHaveBeenCalled();
+    const {habits, progress} = jest.mocked(runJarvisAgent).mock.calls[0]![0];
+    expect(progress).toBeUndefined();
+    habits!.forget(habits!.all[0]!);
+    expect(jarvisSettings.habits).toBe('[]');
   });
 
   it('takes silence as a no', async () => {

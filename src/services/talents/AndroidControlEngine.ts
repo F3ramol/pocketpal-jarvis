@@ -3,16 +3,15 @@ import {
   type ActionReport,
 } from '../../assistant/core/AndroidActions';
 import {
-  isAndroidAction,
-  parseAction,
-  type JarvisAction,
+  toAction as readAction,
+  type AndroidAction,
 } from '../../assistant/core/protocol';
 import type {TalentEngine, TalentResult, ToolDefinition} from './types';
 
 type Args = Record<string, unknown>;
 
 /** The tool's English names, which models call more reliably, to our actions. */
-const toAction = (args: Args): JarvisAction | null => {
+const toAction = (args: Args): AndroidAction | null => {
   const app = args.app;
   const target = args.target;
   const text = args.text;
@@ -31,7 +30,7 @@ const toAction = (args: Args): JarvisAction | null => {
     home: {acao: 'inicio'},
   };
   const chosen = action[String(args.operation)];
-  return chosen ? parseAction(JSON.stringify(chosen)) : null;
+  return chosen ? readAction(chosen) : null;
 };
 
 export const describeReport = ({message, screen}: ActionReport): string =>
@@ -95,7 +94,7 @@ export class AndroidControlEngine implements TalentEngine {
 
   async execute(args: Args): Promise<TalentResult> {
     const action = toAction(args);
-    if (!isAndroidAction(action)) {
+    if (!action) {
       const summary = 'Operação inválida ou com parâmetro faltando.';
       return {type: 'error', summary, errorMessage: summary};
     }

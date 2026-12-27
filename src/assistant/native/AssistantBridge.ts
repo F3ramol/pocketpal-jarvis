@@ -40,12 +40,6 @@ export interface ActionResult {
   label?: string;
 }
 
-export interface Contact {
-  name: string;
-  /** With country code when Android knows it. */
-  number: string;
-}
-
 export interface AssistantStatus {
   overlayPermission: boolean;
   accessibility: boolean;
@@ -132,12 +126,6 @@ export const AssistantBridge = {
   /** Plays what the app finds for these words. */
   playMusic: (query: string, packageName: string): Promise<boolean> =>
     Native ? Native.playMusic(query, packageName) : unavailable(),
-  /** Calls, or only fills the dialer when calling is not permitted. */
-  call: (number: string): Promise<boolean> =>
-    Native ? Native.call(number) : unavailable(),
-  /** Rejects without the contacts permission. */
-  listContacts: (): Promise<Contact[]> =>
-    Native ? Native.listContacts() : unavailable(),
   systemCommand: (name: string, value: string | null): Promise<ActionResult> =>
     Native ? Native.systemCommand(name, value) : unavailable(),
 

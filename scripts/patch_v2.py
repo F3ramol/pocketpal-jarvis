@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION_SUFFIX = '-jarvis.8'
+VERSION_SUFFIX = '-jarvis.12'
 WHISPER_FILE = 'cpp/jsi/RNWhisperJSI.cpp'
 WHISPER_HUNK = '''diff --git a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp b/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
 --- a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
@@ -63,6 +63,28 @@ def patch_speech(root: Path) -> None:
 ''', '''export interface StreamOptions {
   /** Speech rate, 1 being normal. Without it Android speaks at half speed. */
   speed?: number;
+''')
+
+
+def patch_engine(root: Path) -> None:
+    # How sure the model was of each token; PocketPal drops it on the way.
+    with Source(root, 'src/utils/completionTypes.ts') as s:
+        s.replace('''  tokens_predicted?: number;
+  tokens_evaluated?: number;
+''', '''  tokens_predicted?: number;
+  /** Only when `n_probs` asks for it. */
+  completion_probabilities?: Array<{
+    content: string;
+    probs: Array<{tok_str: string; prob: number}>;
+  }>;
+  tokens_evaluated?: number;
+''')
+    with Source(root, 'src/api/completionEngines.ts') as s:
+        s.replace('''      tokens_predicted: result.tokens_predicted,
+''', '''      tokens_predicted: result.tokens_predicted,
+      ...(result.completion_probabilities
+        ? {completion_probabilities: result.completion_probabilities}
+        : {}),
 ''')
 
 
@@ -237,7 +259,7 @@ def patch_settings(root: Path) -> None:
 
 def main() -> None:
     root = Path(sys.argv[1])
-    for step in (patch_entry, patch_speech, patch_model_store, patch_speech_stores,
+    for step in (patch_entry, patch_engine, patch_speech, patch_model_store, patch_speech_stores,
                  patch_voice_mode, patch_whisper, patch_settings, patch_gradle):
         step(root)
     print('v2 aplicada: sessão em segundo plano, aviso de memória único e voz em português.')

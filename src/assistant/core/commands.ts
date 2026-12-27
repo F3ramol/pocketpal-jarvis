@@ -106,7 +106,7 @@ const SIMPLE: Array<[RegExp, AndroidAction, string]> = [
 ]; // prettier-ignore
 
 const OPEN =
-  /^(?:abre|abra|abrir|inicia|inicie|entra n|entre n|vai n|va n)\s*(?:o|a|os|as)?\s+(?:app |aplicativo |site )?(?:do |da |de )?(.+)$/i;
+  /^(?:(?:eu )?(?:quero|queria|preciso) )?(?:abre|abra|abrir|acessa|acesse|acessar|inicia|inicie|entra n|entre n|entrar n|vai n|va n)\s*(?:o|a|os|as)?\s+(?:app |aplicativo |site )?(?:do |da |de )?(.+)$/i;
 
 const SITE = /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?$/i;
 
@@ -129,7 +129,7 @@ const parseSearch = (spoken: string): FastCommand | null => {
     return null;
   }
   const where =
-    /^(.+?)\s+(?:no|na|pelo|pela)\s+(you\s?tube|google|internet|navegador|web)$/i.exec(
+    /^(.+?)\s+(?:no|na|pelo|pela)\s+(you\s?tube|google|navegador)$/i.exec(
       match[1]!,
     );
   if (where) {
@@ -142,15 +142,8 @@ const parseSearch = (spoken: string): FastCommand | null => {
         }
       : {kind: 'act', action: webSearch(query), done: `Pesquisando ${query}.`};
   }
-  // "procura o João no WhatsApp" is a task inside an app, not a web search.
-  if (/\s(?:no|na)\s+\S+$/i.test(match[1]!) || !/^pesquis/i.test(spoken)) {
-    return null;
-  }
-  return {
-    kind: 'act',
-    action: webSearch(match[1]!),
-    done: `Pesquisando ${match[1]}.`,
-  };
+  // Without a place the person wants the answer, not a page to read.
+  return null;
 };
 
 const parseOpen = (spoken: string, apps: AppEntry[]): FastCommand | null => {

@@ -14,19 +14,22 @@ A regra olha o texto do botão. Um botão sem nome, só com desenho ou com um no
 
 ## Tarefas prontas
 
-- Enviar e ligar sempre perguntam antes, com o nome completo do contato. Um arquivo de tarefas que não pergunte é recusado inteiro.
+- Uma tarefa que envia algo precisa perguntar antes. Um arquivo de tarefas que não pergunte é recusado inteiro.
 - **Buscar tarefas novas** baixa `receitas.json` da `main` deste repositório. Quem puder escrever ali muda o que o Jarvis faz: não dê esse acesso a outras pessoas.
 - Se a confirmação do envio falhar, ele avisa e não tenta de novo, para não mandar em dobro.
 
 ## Privacidade
 
 - A tarefa parada no meio (pedido, etapas e notas) fica no celular até terminar, ser cancelada por voz ou outra tomar o lugar.
-- As notas guardadas ficam no celular, sem senha. Só um pedido seu cria ou apaga uma; um texto na tela não consegue.
-- Os contatos são lidos no celular, para achar o número. A conversa por voz fica salva no PocketPal até você apagar o chat.
+- As notas guardadas ficam no celular, sem senha. Só um pedido seu cria ou apaga uma; um texto na tela não consegue. O mesmo vale para **Sobre você**.
+- Os caminhos aprendidos ficam no celular, com os textos que você ditou. **Esquecer todos** apaga. Repetir um caminho pergunta de novo antes de enviar ou apagar.
+- O Jarvis não lê contatos nem faz ligações, e não pede essas permissões. A conversa por voz fica salva no PocketPal até você apagar o chat.
 
 - A leitura usa a Acessibilidade do Android, só durante uma tarefa. Não há captura contínua de tela.
 - Senhas não são lidas. Números em textos que falam de código de verificação são escondidos do modelo.
-- Com um modelo local, áudio, tela e resposta ficam no celular. Se você escolher um modelo remoto, o texto da fala e das telas vai para ele. Uma voz do Android que exija internet também envia o texto falado.
+- No modo offline o Jarvis não pesquisa, não abre sites, não baixa tarefas e não usa voz nem modelo que dependa de internet. Apps que você mandar abrir usam a internet deles.
+- Fora dele, as palavras da busca vão para o You.com ou a Wikipédia, e os sites achados podem ser abertos em segundo plano, sem login. O modelo escreve essas palavras a partir do seu pedido.
+- Fora a pesquisa, com um modelo local, áudio, tela e resposta ficam no celular. Se você escolher um modelo remoto, o texto da fala e das telas vai para ele. Uma voz do Android que exija internet também envia o texto falado.
 - O microfone abre no toque e fecha no fim da fala. Não há palavra de ativação nem escuta permanente.
 - O texto de páginas e apps é tratado como informação, não como ordem, mas um modelo pequeno ainda pode ser enganado por ele.
 

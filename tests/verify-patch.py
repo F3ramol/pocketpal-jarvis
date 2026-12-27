@@ -59,6 +59,7 @@ checks = {
     'words to confirm are the same in both languages': ts_rule('CONFIRM') == kt_rule('CONFIRM'),
     'password fields are neither read nor written': 'Kind.SECRET' in access and access.count('isSecretField(field)') == 2,
     'the script merges every permission': all(p in script for p in permissions),
+    'contacts and calls stay out': not any(p in script + additions + bridge_ts + module + phone for p in ('READ_CONTACTS', 'CALL_PHONE', 'ontacts(')),
     'the service may use the microphone': 'specialUse|microphone' in additions and 'specialUse|microphone' in script,
     'the session is registered at start': 'registerJarvis();' in patch_v2,
     'speech speed reaches Android': 'patch_speech' in patch_v2 and 'speed: jarvisSettings.speechRate' in read('src/assistant/session/voice.ts'),
