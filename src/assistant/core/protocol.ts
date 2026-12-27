@@ -26,9 +26,11 @@ export type AndroidAction =
   | {acao: 'abrir_app'; app: string}
   | {acao: 'abrir_site'; url: string; app?: string}
   | {acao: 'tocar'; alvo: string}
+  | {acao: 'segurar'; alvo: string}
   | {acao: 'digitar'; texto: string; alvo?: string}
   | {acao: 'enter'}
   | {acao: 'rolar'; direcao: 'baixo' | 'cima'}
+  | {acao: 'passar'; direcao: 'seguinte' | 'anterior'}
   | {acao: 'voltar'}
   | {acao: 'inicio'}
   | {acao: 'ler_tela'}
@@ -55,6 +57,7 @@ export const toAction = (o: Record<string, unknown>): AndroidAction | null => {
         ...(str(o.app) ? {app: str(o.app)} : {}),
       });
     case 'tocar':
+    case 'segurar':
       return needs(str(o.alvo), {acao, alvo: str(o.alvo)});
     case 'digitar':
       return needs(str(o.texto), {
@@ -64,6 +67,11 @@ export const toAction = (o: Record<string, unknown>): AndroidAction | null => {
       });
     case 'rolar':
       return {acao, direcao: str(o.direcao) === 'cima' ? 'cima' : 'baixo'};
+    case 'passar':
+      return {
+        acao,
+        direcao: str(o.direcao) === 'anterior' ? 'anterior' : 'seguinte',
+      };
     case 'enter':
     case 'voltar':
     case 'inicio':

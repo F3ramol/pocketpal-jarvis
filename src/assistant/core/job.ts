@@ -2,16 +2,6 @@ import {normalize, phonetic, similarity} from './text';
 
 /** After this long a stopped order is no longer offered to be resumed. */
 const PAUSED_MS = 30 * 60_000;
-const MAX_AHEAD = 12;
-/** Stages shown with their result, and stages shown still ahead. */
-const SHOWN_DONE = 3;
-const SHOWN_AHEAD = 5;
-
-export interface DoneStage {
-  stage: string;
-  result: string;
-}
-
 /**
  * Everything needed to go on with an order. It is written down at every step,
  * so a pause, a correction or Android closing the app loses nothing.
@@ -19,8 +9,8 @@ export interface DoneStage {
 export interface Job {
   task: string;
   wantsAnswer: boolean;
-  done: DoneStage[];
-  ahead: string[];
+  /** What was done, one line each. */
+  done: string[];
   notes: string[];
   /** What the person said afterwards, in their own words. */
   added: string[];
@@ -30,68 +20,26 @@ export interface Job {
 export const pausedJob = (
   job: Job | null | undefined,
   now = Date.now(),
-): Job | null =>
-  job && job.ahead.length > 0 && now - job.at < PAUSED_MS ? job : null;
+): Job | null => (job && now - job.at < PAUSED_MS ? job : null);
 
 export const renderPaused = (job: Job | null): string =>
   job
-    ? `Tarefa parada: ${job.task} (falta: ${job.ahead.slice(0, 3).join('; ')})`
+    ? `Tarefa parada: ${job.task} (último passo: ${job.done.at(-1) ?? 'nenhum'})`
     : '';
 
 export const parseJob = (raw: string): Job | null => {
   try {
     const job = JSON.parse(raw) as Job;
-    const lists = [job.done, job.ahead, job.notes, job.added];
-    return typeof job.task === 'string' && lists.every(Array.isArray)
+    const lists = [job.done, job.notes, job.added];
+    return typeof job.task === 'string' &&
+      lists.every(Array.isArray) &&
+      // Before the cycle, an order was kept as a list of stages.
+      lists.flat().every(line => typeof line === 'string')
       ? job
       : null;
   } catch {
     return null;
   }
-};
-
-/** The list with the current stage marked; the far ends are only counted. */
-export const renderStages = (
-  done: readonly DoneStage[],
-  ahead: readonly string[],
-): string => {
-  const hidden = Math.max(0, done.length - SHOWN_DONE);
-  const later = ahead.length - SHOWN_AHEAD;
-  return [
-    ...(hidden > 0 ? [`1 a ${hidden} [feitas]`] : []),
-    ...done
-      .slice(hidden)
-      .map(
-        ({stage, result}, i) =>
-          `${hidden + i + 1} [feita] ${stage}${result ? ` (${result})` : ''}`,
-      ),
-    ...ahead
-      .slice(0, SHOWN_AHEAD)
-      .map(
-        (stage, i) =>
-          `${done.length + i + 1} ${i === 0 ? '[AGORA] ' : ''}${stage}`,
-      ),
-    ...(later > 0 ? [`(e mais ${later} depois)`] : []),
-  ].join('\n');
-};
-
-/**
- * Puts new stages in the list. Kept stages stay as they were, so a detour
- * never makes the model forget where it was going. Null when nothing is new.
- */
-export const mergeStages = (
-  ahead: readonly string[],
-  written: readonly string[],
-  {keep, stuck}: {keep: boolean; stuck: boolean},
-): string[] | null => {
-  if (!keep) {
-    return written.slice(0, MAX_AHEAD);
-  }
-  // A stage that does not end gives its place to smaller ones.
-  const rest = stuck ? ahead.slice(1) : [...ahead];
-  const known = new Set(rest.map(normalize));
-  const fresh = written.filter(stage => !known.has(normalize(stage)));
-  return fresh.length > 0 ? [...fresh, ...rest].slice(0, MAX_AHEAD) : null;
 };
 
 const NUMBERS =
@@ -103,11 +51,11 @@ const SPOKEN = new Map(
 );
 
 /**
- * Names and numbers of the order that the plan left out. They are what a small
- * model drops, and what makes the result wrong; other words it may change.
+ * Names and numbers of the order that nothing done so far mentions. They are
+ * what a small model drops; other words it may change.
  */
-export const forgotten = (task: string, plan: string): string[] => {
-  const words = normalize(plan).split(' ');
+export const forgotten = (task: string, made: string): string[] => {
+  const words = normalize(made).split(' ');
   const has = (wanted: string) => {
     const plain = normalize(wanted);
     if (/^\d+$/.test(plain)) {

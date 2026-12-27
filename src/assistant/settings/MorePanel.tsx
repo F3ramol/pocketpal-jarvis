@@ -38,6 +38,10 @@ export const MorePanel = observer(() => {
         </Hint>
         {jarvisSettings.lastLog ? (
           <More title="O que ele pensou e fez">
+            <Hint>
+              Fica só no celular. Mostra também o que ele ouviu e o que estava
+              na tela: confira antes de copiar para alguém.
+            </Hint>
             <Hint>{jarvisSettings.lastLog}</Hint>
           </More>
         ) : null}

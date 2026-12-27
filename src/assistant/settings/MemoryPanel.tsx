@@ -48,7 +48,7 @@ export const MemoryPanel = observer(() => {
     <Panel title="Pensar e lembrar" summary={summary} collapsible>
       <Block
         title="Modelo rápido"
-        hint="Faz quase tudo: entende o pedido, mexe na tela e fala. Quanto menor, mais rápido.">
+        hint="É a voz: conversa e conta o que está fazendo. Sem um poderoso, ele também faz todo o resto. Quanto menor, mais rápido.">
         <Picker
           title="Modelo rápido"
           options={[
@@ -61,7 +61,7 @@ export const MemoryPanel = observer(() => {
       </Block>
       <Block
         title="Modelo poderoso"
-        hint="Só entra quando o rápido trava, fica em dúvida ou o pedido é difícil. Carrega na hora e sai da memória no fim da conversa.">
+        hint="É a cabeça: entende o pedido e escolhe cada toque na tela, respondendo só com um número. Fica na memória junto com o rápido, então os dois precisam caber no celular.">
         <Picker
           title="Modelo poderoso"
           options={[

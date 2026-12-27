@@ -9,31 +9,31 @@ import {
   buildWhisperPrompt,
   correctTranscript,
   isHallucination,
+  looksBroken,
   parseCustomVocabulary,
 } from '../core/vocabulary';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
 const FULL_CONTEXT = 1500; // 30 s
-const MIN_CONTEXT = 384;
+/** Whisper was trained on whole windows: much smaller ones cost accuracy. */
+const MIN_CONTEXT = 768;
+const MARGIN = 256;
+/** Alternatives kept while decoding; 1 takes the first word that comes. */
+const BEAM = 5;
+
+/** What was heard last, before any correction; the log shows it. */
+export const lastHeard = {raw: '', tier: ''};
 
 /**
- * Whisper encodes a 30 s window however short the audio is. A window that
- * fits the sentence, plus a margin, cuts most of that time.
+ * Whisper encodes a 30 s window however short the audio is. Half of it fits
+ * most orders, with a good margin, in about half the time.
  */
 export const audioContextFor = (pcmBytes: number): number => {
   const ms = pcmBytes / 32;
-  const needed = Math.ceil(ms / 20) + 128;
+  const needed = Math.ceil(ms / 20) + MARGIN;
   return Math.min(
     FULL_CONTEXT,
     Math.max(MIN_CONTEXT, Math.ceil(needed / 64) * 64),
-  );
-};
-
-export const currentVocabulary = async (): Promise<string[]> => {
-  const apps = await getApps().catch(() => []);
-  return buildVocabulary(
-    parseCustomVocabulary(jarvisSettings.customWords),
-    apps.map(app => app.label),
   );
 };
 
@@ -46,21 +46,30 @@ export const transcribe = async (
   pcm: Uint8Array,
   tier: AsrTier,
 ): Promise<string> => {
-  const vocabulary = await currentVocabulary();
+  const custom = parseCustomVocabulary(jarvisSettings.customWords);
+  const apps = await getApps().catch(() => []);
   const audio = fromByteArray(pcm);
   const decode = (audioCtx: number) =>
     whisperAsrEngine.transcribe(audio, {
       tier,
       language: asrStore.spokenLanguage ?? 'pt',
-      prompt: buildWhisperPrompt(vocabulary),
+      prompt: buildWhisperPrompt(
+        custom,
+        apps.map(app => app.label),
+      ),
       audioCtx,
+      beamSize: BEAM,
     });
   const context = audioContextFor(pcm.length);
   let {text} = await decode(context);
-  if (!text.trim() && context < FULL_CONTEXT) {
+  if (looksBroken(text, pcm.length / 32) && context < FULL_CONTEXT) {
     ({text} = await decode(FULL_CONTEXT));
   }
+  lastHeard.raw = text.trim();
+  lastHeard.tier = tier;
+  // Names of apps are not forced here: opening one looks for what sounds
+  // closest anyway, and an everyday word must stay as it was said.
   return isHallucination(text)
     ? ''
-    : correctTranscript(text.trim(), vocabulary);
+    : correctTranscript(text.trim(), buildVocabulary(custom));
 };

@@ -37,6 +37,8 @@ class AssistantAccessibilityService : AccessibilityService() {
     @Volatile private var lastChangeAt = 0L
     /** What the last reading numbered; a number always refers to it. */
     private var listed: List<Item> = emptyList()
+    /** The button touched last and what the screen showed then. */
+    private var lastTouch: Pair<String, String>? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -66,12 +68,15 @@ class AssistantAccessibilityService : AccessibilityService() {
         val all = itemsOf(root)
         val controls = all.count { it.kind != Kind.TEXT }
         var texts = (MAX_ITEMS - controls).coerceAtLeast(MIN_TEXTS)
-        val shown = all.filter { it.kind != Kind.TEXT || texts-- > 0 }.take(MAX_ITEMS)
+        val kept = all.filter { it.kind != Kind.TEXT || texts-- > 0 }
+        // The menu and the send button are at the end: a long list loses its middle.
+        val shown = if (kept.size <= MAX_ITEMS) kept else kept.take(MAX_ITEMS - LAST_ITEMS) + kept.takeLast(LAST_ITEMS)
         listed = shown
+        val screen = Rect().also(root::getBoundsInScreen)
 
         val out = StringBuilder("App: ").append(appLabel(root.packageName?.toString().orEmpty()))
         shown.forEachIndexed { index, item ->
-            out.append('\n').append(index + 1).append(" [").append(item.kind.shown).append("] ")
+            out.append('\n').append(index + 1).append(" [").append(item.kind.shown).append(edgeOf(item, screen)).append("] ")
                 .append(item.label).append(item.extra)
         }
         if (shown.isEmpty()) out.append("\nNenhum item legível.")
@@ -132,12 +137,40 @@ class AssistantAccessibilityService : AccessibilityService() {
         return rootInActiveWindow
     }
 
+    /** Buttons of the bars at the top and at the bottom say where they are. */
+    private fun edgeOf(item: Item, screen: Rect): String {
+        if (item.kind != Kind.BUTTON || item.label.startsWith(ICON) || screen.isEmpty) return ""
+        val middle = (boundsOf(item.node).centerY() - screen.top).toFloat() / screen.height()
+        return if (middle < 0.12f) " em cima" else if (middle > 0.85f) " embaixo" else ""
+    }
+
+    private fun boundsOf(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+
+    /** A button without any words is still a button: where it is names it. */
+    private fun iconLabel(node: AccessibilityNodeInfo, screen: Rect): String {
+        val at = boundsOf(node)
+        if (at.isEmpty || screen.isEmpty) return ""
+        val x = (at.centerX() - screen.left).toFloat() / screen.width()
+        val y = (at.centerY() - screen.top).toFloat() / screen.height()
+        val row = if (y < 0.33f) "em cima" else if (y > 0.67f) "embaixo" else "no meio"
+        val column = if (x < 0.33f) " à esquerda" else if (x > 0.67f) " à direita" else ""
+        val large = at.width().toLong() * at.height() * 5 > screen.width().toLong() * screen.height()
+        return (if (large) "imagem grande " else ICON) + row + column
+    }
+
+    private fun buttonLabel(node: AccessibilityNodeInfo, screen: Rect): String =
+        mergedText(node).ifEmpty { idLabel(node) }.ifEmpty { iconLabel(node, screen) }
+
     private fun itemsOf(root: AccessibilityNodeInfo, limit: Int = MAX_LABEL): List<Item> {
         val items = ArrayList<Item>()
+        val screen = boundsOf(root)
         var visited = 0
         fun walk(node: AccessibilityNodeInfo, covered: Boolean) {
-            if (visited++ > MAX_NODES || !node.isVisibleToUser) return
+            if (visited++ > MAX_NODES) return
+            // Some apps put what is seen inside a box without any size.
+            if (!node.isVisibleToUser && !boundsOf(node).isEmpty) return
             var inside = covered
+            var unnamedAt = -1
             if (node.isPassword || node.isEditable) {
                 items.add(fieldItem(node))
                 return
@@ -146,6 +179,7 @@ class AssistantAccessibilityService : AccessibilityService() {
                 val merged = mergedText(node)
                 val label = merged.ifEmpty { idLabel(node) }
                 if (label.isNotEmpty()) items.add(Item(node, Kind.BUTTON, clean(label, limit), stateOf(node)))
+                else if (node.isVisibleToUser) unnamedAt = items.size
                 // The texts of a whole clickable page are worth listing apart.
                 inside = merged.length <= limit
             } else if (!covered) {
@@ -153,6 +187,11 @@ class AssistantAccessibilityService : AccessibilityService() {
                 if (text.isNotEmpty()) items.add(Item(node, Kind.TEXT, clean(text, limit)))
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, inside) }
+            if (unnamedAt == items.size) {
+                // Nothing in it can be read either: an icon, or a picture.
+                val label = iconLabel(node, screen)
+                if (label.isNotEmpty()) items.add(Item(node, Kind.BUTTON, label, stateOf(node)))
+            }
         }
         walk(root, false)
         return items
@@ -226,7 +265,7 @@ class AssistantAccessibilityService : AccessibilityService() {
         if (node.windowId != root.windowId || !node.refresh() || !node.isVisibleToUser) return false
         val label = when (item.kind) {
             Kind.FIELD, Kind.SECRET -> fieldItem(node).label
-            Kind.BUTTON -> clean(mergedText(node).ifEmpty { idLabel(node) })
+            Kind.BUTTON -> clean(buttonLabel(node, boundsOf(root)))
             Kind.TEXT -> clean(ownText(node))
         }
         return label == item.label
@@ -257,8 +296,59 @@ class AssistantAccessibilityService : AccessibilityService() {
         val button = clickableFrom(item.node)
         val risks = listOf(item.label, idLabel(item.node), button?.let(::mergedText).orEmpty()).map(ScreenText::riskOf)
         if (Risk.BLOCKED in risks) return ActionResult("blocked", item.label)
-        if (Risk.CONFIRM in risks && !confirmed) return ActionResult("sensitive", item.label)
-        return ActionResult.of(click(item.node, button), item.label)
+        val free = risks.all { it == Risk.FREE } && !maySend(item, root)
+        if (!free && !confirmed) return ActionResult("sensitive", item.label)
+        return ActionResult.of(press(item, button, root, free), item.label)
+    }
+
+    /** An icon without a name, beside a message already written, may send it. */
+    private fun maySend(item: Item, root: AccessibilityNodeInfo): Boolean {
+        if (!item.label.startsWith(ICON)) return false
+        val field = itemsOf(root).firstOrNull { it.kind == Kind.FIELD && it.extra.isNotEmpty() } ?: return false
+        return !ScreenText.isNavigation("${field.label} ${idLabel(field.node)}")
+    }
+
+    /**
+     * Android may accept a click that the app then ignores. When nothing at
+     * all happens, or the same button is asked for again on the same screen,
+     * it is touched like a finger would. Never for what must not be done twice.
+     */
+    private fun press(item: Item, button: AccessibilityNodeInfo?, root: AccessibilityNodeInfo, free: Boolean): Boolean {
+        val touch = item.label to signature(root)
+        val again = free && touch == lastTouch
+        lastTouch = touch
+        if (again) return touchAt(item.node)
+        val since = SystemClock.uptimeMillis()
+        val clicked = click(item.node, button)
+        if (!clicked || !free || item.node.isCheckable || button?.isCheckable == true) return clicked
+        while (SystemClock.uptimeMillis() - since < IGNORED_MS) {
+            if (lastChangeAt >= since) return true
+            Thread.sleep(30)
+        }
+        // The screen may have changed without a word from Android.
+        val now = targetRoot() ?: return true
+        if (signature(now) != touch.second || !stillThere(item, now)) return true
+        return touchAt(item.node) || clicked
+    }
+
+    private fun signature(root: AccessibilityNodeInfo): String =
+        itemsOf(root).joinToString("\n", "${root.packageName}\n") { it.label + it.extra }
+
+    fun longPress(target: String, confirmed: Boolean): ActionResult {
+        val root = targetRoot() ?: return ActionResult("not_found")
+        val item = find(target, root) ?: return ActionResult("not_found")
+        val risk = ScreenText.riskOf(item.label)
+        if (risk == Risk.BLOCKED) return ActionResult("blocked", item.label)
+        if (risk == Risk.CONFIRM && !confirmed) return ActionResult("sensitive", item.label)
+        var node: AccessibilityNodeInfo? = item.node
+        repeat(8) {
+            val at = node ?: return@repeat
+            if (at.isLongClickable && at.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+                return ActionResult("ok", item.label)
+            }
+            node = at.parent
+        }
+        return ActionResult.of(touchAt(item.node, LONG_PRESS_MS), item.label)
     }
 
     private fun clickableFrom(start: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -274,8 +364,12 @@ class AssistantAccessibilityService : AccessibilityService() {
     /** Some apps draw buttons that Android does not list as clickable. */
     private fun click(node: AccessibilityNodeInfo, button: AccessibilityNodeInfo?): Boolean {
         if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
-        val bounds = Rect().also(node::getBoundsInScreen)
-        return !bounds.isEmpty && gesture(bounds.centerX(), bounds.centerY(), bounds.centerX(), bounds.centerY(), 60)
+        return touchAt(node)
+    }
+
+    private fun touchAt(node: AccessibilityNodeInfo, durationMs: Long = 60): Boolean {
+        val bounds = boundsOf(node)
+        return !bounds.isEmpty && gesture(bounds.centerX(), bounds.centerY(), bounds.centerX(), bounds.centerY(), durationMs)
     }
 
     private fun gesture(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMs: Long): Boolean =
@@ -310,10 +404,29 @@ class AssistantAccessibilityService : AccessibilityService() {
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
-        if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return ActionResult("ok", label)
+        val before = field.text?.toString().orEmpty()
+        if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) && holds(field, value, before)) {
+            return ActionResult("ok", label)
+        }
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Jarvis", value))
-        return ActionResult.of(field.performAction(AccessibilityNodeInfo.ACTION_PASTE), label)
+        val pasted = field.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        return ActionResult.of(pasted && holds(field, value, before), label)
+    }
+
+    /** Whether the text really got there: some fields say yes and stay empty. */
+    private fun holds(field: AccessibilityNodeInfo, value: String, before: String): Boolean {
+        val wanted = ScreenText.normalize(value).replace(" ", "")
+        repeat(6) {
+            Thread.sleep(60)
+            // The field that opened in its place is no longer this one.
+            if (!field.refresh()) return true
+            val text = field.text?.toString().orEmpty()
+            if (ScreenText.normalize(text).replace(" ", "").contains(wanted)) return true
+            // Phone numbers and prices are written in the field's own way.
+            if (text != before && text.isNotBlank() && wanted.any(Char::isDigit)) return true
+        }
+        return false
     }
 
     private fun fieldFor(target: String?): AccessibilityNodeInfo? {
@@ -347,6 +460,16 @@ class AssistantAccessibilityService : AccessibilityService() {
         val harmless = ScreenText.isNavigation("${fieldName(field)} ${idLabel(field)}")
         if (!harmless && !confirmed) return ActionResult("sensitive")
         return ActionResult.of(field.performAction(AccessibilityAction.ACTION_IME_ENTER.id))
+    }
+
+    /** Turns the page sideways, as in a gallery or between tabs. */
+    fun swipe(next: Boolean): ActionResult {
+        val bounds = boundsOf(targetRoot() ?: return ActionResult("failed"))
+        if (bounds.isEmpty) return ActionResult("failed")
+        val right = bounds.left + bounds.width() * 85 / 100
+        val left = bounds.left + bounds.width() * 15 / 100
+        val y = bounds.centerY()
+        return ActionResult.of(if (next) gesture(right, y, left, y, 220) else gesture(left, y, right, y, 220))
     }
 
     fun scroll(forward: Boolean): ActionResult {
@@ -422,7 +545,8 @@ class AssistantAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private const val MAX_ITEMS = 45
+        private const val MAX_ITEMS = 80
+        private const val LAST_ITEMS = 25
         private const val MIN_TEXTS = 12
         private const val MAX_LABEL = 90
         private const val MAX_NODES = 1500
@@ -434,6 +558,10 @@ class AssistantAccessibilityService : AccessibilityService() {
         private const val MIN_SENTENCE = 28
         private const val MIN_SCORE = 0.7
         private const val QUIET_MS = 200L
+        /** Without any change by then, the app ignored the click. */
+        private const val IGNORED_MS = 900L
+        private const val LONG_PRESS_MS = 700L
+        private const val ICON = "ícone "
 
         @Volatile
         var current: AssistantAccessibilityService? = null

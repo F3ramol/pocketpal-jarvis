@@ -10,6 +10,8 @@ export class JarvisSettings {
   voiceId: string | null = null;
   /** 1 is the normal speed. */
   speechRate = 1.15;
+  /** Say each step while working on the screen. */
+  narrates = true;
   /** Keep listening after every answer, not only after a question. */
   continuous = false;
   /** Keep the models loaded while the bubble is on. */
@@ -56,6 +58,7 @@ export class JarvisSettings {
       name: 'JarvisSettings',
       properties: [
         'voiceSource',
+        'narrates',
         'continuous',
         'keepLoaded',
         'customWords',
@@ -90,6 +93,9 @@ export class JarvisSettings {
 
   setVoiceSource(value: 'system' | 'app') {
     this.voiceSource = value;
+  }
+  setNarrates(value: boolean) {
+    this.narrates = value;
   }
   setVoiceId(value: string | null) {
     this.voiceId = value;

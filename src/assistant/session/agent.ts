@@ -19,12 +19,18 @@ import {
 } from '../recipes/recipes';
 import type {RecipeOutcome} from '../recipes/runRecipe';
 
+import {runCycle} from './cycle';
 import {requests, thinkManual} from './manuals';
 import {replay} from './replay';
 import {lookUp, type ResearchTools} from './research';
-import {runStages} from './stages';
 import {conversation, past, then, type Exchange} from './talk';
-import {createMind, message, type Mind, type TurnOptions} from './turn';
+import {
+  createMind,
+  message,
+  type Mind,
+  type TurnOptions,
+  type Who,
+} from './turn';
 
 /** What worked before, kept on the phone. */
 export interface HabitBook {
@@ -51,8 +57,10 @@ export interface AgentOptions extends TurnOptions {
   searchTools?: ResearchTools;
   notes?: Notes;
   habits?: HabitBook;
-  /** An order done in stages moved to this one, counted from 1. */
-  onStage?: (number: number, total: number, stage: string) => void;
+  /** The order takes work on the screen, and this turn of it begins. */
+  onTurn?: (turn: number) => void;
+  /** A sentence for the person while the work goes on; never waited for. */
+  onSay?: (text: string) => void;
   runRecipe?: (call: RecipeCall) => Promise<RecipeOutcome>;
   act?: typeof runAndroidAction;
 }
@@ -78,8 +86,6 @@ const KINDS = [
   'continuar',
 ] as const;
 
-/** Less sure than this about the kind of order, the strong model decides. */
-const DOUBT = 0.4;
 const LINE_TOKENS = 50;
 /** Repeating an order this soon means that it did not do. */
 const REPEATED_MS = 60_000;
@@ -104,12 +110,14 @@ const fillRecipe = async (
   before: ReturnType<typeof conversation>,
   recipe: Recipe,
   task: string,
+  who: Who,
 ): Promise<RecipeCall> => {
   const values: Record<string, string> = {};
   for (const [field, {pergunta}] of Object.entries(recipe.campos)) {
     const value = parseWords(
       await mind.ask(then(before, recipe.nome, requests.field(pergunta)), {
         limit: LINE_TOKENS,
+        who,
       }),
     );
     if (isSaid(value, task)) {
@@ -120,15 +128,17 @@ const fillRecipe = async (
 };
 
 /**
- * The fast model says in one word what kind of order it is; then whoever knows
- * how does it: the voice, the search, the calculator, a recipe or the hands.
- * The strong model comes in only when something shows that it is needed.
+ * One word says what kind of order it is; then whoever knows how does it: the
+ * voice, the search, the calculator, a recipe or the hands. The strong model
+ * understands and chooses, in one word or number each time; the fast one is
+ * the voice. With only one model, it does both.
  */
 export const runJarvisAgent = async (
   options: AgentOptions,
 ): Promise<AgentOutcome> => {
   const {signal, notes, habits, web = true} = options;
   const mind = createMind(options);
+  const decider: Who = mind.two ? 'strong' : 'fast';
 
   let {task} = options;
   const known = options.progress ? null : findHabit(task, habits?.all ?? []);
@@ -145,7 +155,7 @@ export const runJarvisAgent = async (
   }
   if (options.progress) {
     // Something was already done on the phone: there is nothing to choose.
-    return runStages(options);
+    return runCycle(options, {mind});
   }
 
   const paused = pausedJob(notes?.job);
@@ -168,17 +178,17 @@ export const runJarvisAgent = async (
     if (options.runRecipe) {
       kinds.push(...recipeBook().receitas.map(({nome}) => nome));
     }
-    let choice = await mind.choose(before, kinds);
-    if (choice && choice.sure < DOUBT && mind.two && !signal.aborted) {
-      choice = (await mind.choose(before, kinds, 'strong')) ?? choice;
-    }
+    const choice = await mind.choose(before, kinds, decider);
     if (signal.aborted) {
       break;
     }
     const word = choice?.word ?? 'conversar';
     const line = async (request: string) =>
       parseWords(
-        await mind.ask(then(before, word, request), {limit: LINE_TOKENS}),
+        await mind.ask(then(before, word, request), {
+          limit: LINE_TOKENS,
+          who: decider,
+        }),
       );
     const talk = async (): Promise<AgentOutcome> => {
       const text = parseText(
@@ -207,9 +217,12 @@ export const runJarvisAgent = async (
         return think();
       case 'fazer':
       case 'ver':
-        return runStages({...options, task}, {before, word});
+        return runCycle(
+          {...options, task},
+          {chosen: {before, word}, talk, mind},
+        );
       case 'continuar':
-        return paused ? runStages(options, null, paused) : talk();
+        return paused ? runCycle(options, {resume: paused, mind}) : talk();
       case 'pesquisar': {
         // Offline there are no words of a search to think about.
         const query = web ? (await line(requests.search)) || task : task;
@@ -255,6 +268,7 @@ export const runJarvisAgent = async (
         const picked = await mind.choose(
           then(before, word, 'Escreva só o número da nota, ou 0 se nenhuma.'),
           ['0', ...kept.map((_, i) => String(i + 1))],
+          decider,
         );
         const number = Number(picked?.word ?? 0);
         const erased = !signal.aborted && notes?.erase(number);
@@ -288,14 +302,17 @@ export const runJarvisAgent = async (
     if (!recipe || !options.runRecipe) {
       return talk();
     }
-    const call = await fillRecipe(mind, before, recipe, task);
+    const call = await fillRecipe(mind, before, recipe, task, decider);
     if (signal.aborted) {
       return nothing;
     }
     if (Object.keys(call.values).length === 0) {
       // Nothing it needs was said, so it was the wrong choice: asking for it
       // would be about something the person never mentioned.
-      return runStages({...options, task}, {before, word: 'fazer'});
+      return runCycle(
+        {...options, task},
+        {chosen: {before, word: 'fazer'}, talk, mind},
+      );
     }
     const actedAt = Date.now();
     const outcome = await options.runRecipe(call);
@@ -304,7 +321,7 @@ export const runJarvisAgent = async (
       return {answer: '', acted: true};
     }
     return outcome.kind === 'failed'
-      ? runStages({...options, task, progress: outcome.report})
+      ? runCycle({...options, task, progress: outcome.report}, {mind})
       : {...end(outcome.text, recipeAction(call)), acted: true};
   }
   return nothing;

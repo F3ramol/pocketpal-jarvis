@@ -14,7 +14,7 @@ import {jarvisRuntime} from '../runtime';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
 import {applyPortugueseDefaults} from './defaults';
-import {hasStrong} from './strong';
+import {closeStrong, hasStrong, warmStrong} from './strong';
 import {warmPrompt, type Exchange} from './talk';
 import {loadVoice} from './voice';
 
@@ -83,6 +83,10 @@ const warm = async (history: Exchange[]): Promise<void> => {
   if (!modelStore.context) {
     return;
   }
+  if (hasStrong()) {
+    // Not waited for: who needs it waits for it.
+    warmStrong(({engine, stop}) => warmPrompt(engine, stop, history, true));
+  }
   const lease = modelStore.tryAcquireGeneration();
   if (!lease) {
     return;
@@ -147,6 +151,9 @@ export const applyKeepLoaded = (bubbleRunning: boolean): void => {
     modelStore.disableAutoRelease('jarvis');
   } else {
     modelStore.enableAutoRelease('jarvis');
+    if (!jarvisRuntime.sessionActive) {
+      closeStrong().catch(() => {});
+    }
   }
 };
 

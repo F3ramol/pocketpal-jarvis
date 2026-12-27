@@ -42,9 +42,13 @@ jest.mock('../session/strong', () => ({
   hasStrong: () => false,
   openStrong: jest.fn(),
   closeStrong: jest.fn(async () => {}),
+  forgetStrongFailure: jest.fn(),
 }));
 jest.mock('../session/microphone', () => ({listen: jest.fn()}));
-jest.mock('../session/recognizer', () => ({transcribe: jest.fn()}));
+jest.mock('../session/recognizer', () => ({
+  transcribe: jest.fn(),
+  lastHeard: {raw: '', tier: ''},
+}));
 jest.mock('../session/voice', () => ({openSpeaker: jest.fn()}));
 jest.mock('../session/models', () => {
   class JarvisError extends Error {}
@@ -222,6 +226,30 @@ describe('JarvisSession', () => {
     expect(jarvisSettings.habits).toBe('[]');
   });
 
+  it('tells what it is doing while it does it', async () => {
+    hears('me ajuda com o jornal');
+    jest.mocked(runJarvisAgent).mockImplementation(async options => {
+      options.onSay?.('Vou abrir o jornal.');
+      await new Promise(resolve => setTimeout(resolve, 5));
+      options.onAction({acao: 'tocar', alvo: 'Esportes'});
+      await new Promise(resolve => setTimeout(resolve, 5));
+      options.onAnswer('Pronto.');
+      return {answer: 'Pronto.', acted: true};
+    });
+    await new JarvisSession().start();
+    expect(spoken).toEqual([
+      'Vou abrir o jornal.',
+      'Tocando em Esportes.',
+      'Pronto.',
+    ]);
+    jarvisSettings.setNarrates(false);
+    spoken.length = 0;
+    hears('me ajuda com o jornal');
+    await new JarvisSession().start();
+    expect(spoken).toEqual(['Pronto.']);
+    jarvisSettings.setNarrates(true);
+  });
+
   it('takes silence as a no', async () => {
     hears('manda oi pra Ana', null);
     let allowed: boolean | undefined;
@@ -273,7 +301,7 @@ describe('JarvisSession', () => {
     const run = jest.mocked(runJarvisAgent);
     run.mockReset();
     run.mockImplementationOnce(async options => {
-      options.onStage?.(1, 2, 'abrir o jornal');
+      options.onTurn?.(1);
       session.tap();
       expect(options.signal.aborted).toBe(true);
       return {answer: '', acted: true};

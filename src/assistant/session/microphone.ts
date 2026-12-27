@@ -21,6 +21,10 @@ export interface ListenOptions {
   signal: AbortSignal;
   /** Give up if nobody speaks within this long. */
   waitMs: number;
+  /** A yes or a no is expected: a short silence ends it. */
+  quick?: boolean;
+  /** The mic is really open: what is said from now on is heard. */
+  onReady?: () => void;
   onLevel?: (level: number) => void;
 }
 
@@ -34,8 +38,14 @@ export interface Listening {
 }
 
 /** Opens the mic at once; nothing else needs to be loaded for that. */
-export const listen = ({signal, waitMs, onLevel}: ListenOptions): Listening => {
-  const endpoint = new SpeechEndpoint();
+export const listen = ({
+  signal,
+  waitMs,
+  quick,
+  onReady,
+  onLevel,
+}: ListenOptions): Listening => {
+  const endpoint = new SpeechEndpoint(quick);
   let stopped = false;
   let end: (result: Uint8Array | null) => void = () => {
     stopped = true;
@@ -78,6 +88,9 @@ export const listen = ({signal, waitMs, onLevel}: ListenOptions): Listening => {
         subscription = AudioRecord.on('data', (data: string) => {
           clearTimeout(noAudio);
           const chunk = toByteArray(data);
+          if (count === 0) {
+            onReady?.();
+          }
           if (++count % 2 === 0) {
             onLevel?.(inputLevel(int16PcmToFloat32(chunk)));
           }

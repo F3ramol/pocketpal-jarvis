@@ -105,15 +105,16 @@ describe('runJarvisAgent', () => {
     expect(spoken.join('')).toBe('Bom dia! Tudo bem?');
   });
 
-  it('plans freely and acts when the phone is chosen', async () => {
-    const {run, act, sent} = setup(['fazer', '1. entrar', 'tocar 1; fim']);
+  it('uses the screen when the phone is chosen', async () => {
+    const {run, act, sent} = setup(['fazer', '1', 'pronto']);
     await expect(run()).resolves.toMatchObject({
       answer: 'Pronto.',
       acted: true,
-      action: 'fazer entrar',
+      action: 'fazer',
     });
     expect(sent).toHaveLength(3);
-    expect(sent[1]!.grammar).toBeUndefined();
+    // Nothing read to choose the kind is read again.
+    expect(sent[1]!.messages.slice(0, 2)).toEqual(sent[0]!.messages);
     expect(act).toHaveBeenLastCalledWith(
       {acao: 'tocar', alvo: '1'},
       expect.any(Function),
@@ -139,10 +140,10 @@ describe('runJarvisAgent', () => {
 
   it('drops a recipe that has nothing to do with the order', async () => {
     const runRecipe = jest.fn();
-    const {run} = setup(
-      ['rota', 'Shopping Norte', 'abrir o Firefox', 'abrir Firefox; fim'],
-      {runRecipe, task: 'usa o Firefox'},
-    );
+    const {run} = setup(['rota', 'Shopping Norte', '1', 'pronto', 'nao'], {
+      runRecipe,
+      task: 'usa o Firefox',
+    });
     await expect(run()).resolves.toMatchObject({answer: 'Pronto.'});
     expect(runRecipe).not.toHaveBeenCalled();
   });
@@ -191,13 +192,12 @@ describe('runJarvisAgent', () => {
     notes.saveJob({
       task: 'ver o preço',
       wantsAnswer: false,
-      done: [],
-      ahead: ['tocar em Entrar'],
+      done: ['Abri a Loja A.'],
       notes: ['Loja A: 50'],
       added: [],
       at: Date.now(),
     });
-    const later = setup(['continuar', 'tocar 1; fim'], {
+    const later = setup(['continuar', '1', 'pronto', 'nao'], {
       notes,
       task: 'pode seguir',
     });
@@ -255,17 +255,17 @@ describe('runJarvisAgent', () => {
 
   it('never speaks a number that was not found', async () => {
     const {run, thought, last} = setup(
-      ['pesquisar', 'peso tilápia', 'Pesa 40 gramas.'],
+      ['Pesa 40 gramas.'],
       {
         task: question,
         searchTools: {search: async () => [tilapia], read: jest.fn()},
       },
-      ['Pesa 40 gramas mesmo.'],
+      ['pesquisar', 'peso tilápia', 'Pesa 40 gramas mesmo.'],
     );
     const {answer} = await run();
     // The strong one was called because the fast one made a number up.
-    expect(thought).toHaveLength(1);
-    expect(last(thought[0]!)).toContain('40 não está no que foi achado');
+    expect(thought).toHaveLength(3);
+    expect(last(thought[2]!)).toContain('40 não está no que foi achado');
     expect(answer).toBe(
       'Achei isto: Criação de tilápia: O alevino de tilápia pesa cerca de 1 grama.',
     );
@@ -290,16 +290,16 @@ describe('runJarvisAgent', () => {
   it('offline, sends nothing and answers from the strong model', async () => {
     const search = jest.fn();
     const {run, sent, spoken} = setup(
-      ['pesquisar'],
+      [''],
       {task: question, web: false, searchTools: {search, read: jest.fn()}},
-      ['Cerca de 1 grama.'],
+      ['pesquisar', 'Cerca de 1 grama.'],
     );
     await expect(run()).resolves.toEqual({
       answer: 'De memória, sem internet: Cerca de 1 grama.',
       acted: false,
     });
     expect(search).not.toHaveBeenCalled();
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(0);
     expect(spoken.join('')).toBe('De memória, sem internet: Cerca de 1 grama.');
   });
 
@@ -325,18 +325,15 @@ describe('runJarvisAgent', () => {
     await expect(odd.run()).resolves.toMatchObject({answer: 'Não sei.'});
   });
 
-  it('calls the strong model only for what is hard or in doubt', async () => {
-    const easy = setup([['conversar', 0.9], 'Oi!'], {}, ['x']);
-    await easy.run();
-    expect(easy.thought).toHaveLength(0);
+  it('lets the strong model choose and the light one talk', async () => {
+    const chat = setup(['Oi!'], {}, ['conversar']);
+    await expect(chat.run()).resolves.toMatchObject({answer: 'Oi!'});
+    expect(chat.thought).toHaveLength(1);
+    expect(chat.sent).toHaveLength(1);
 
-    const hard = setup(['pensar'], {}, ['Porque sim.']);
+    const hard = setup([''], {}, ['pensar', 'Porque sim.']);
     await expect(hard.run()).resolves.toMatchObject({answer: 'Porque sim.'});
-    expect(hard.sent).toHaveLength(1);
-
-    const doubt = setup([['fazer', 0.2], 'Oi!'], {}, ['conversar']);
-    await expect(doubt.run()).resolves.toMatchObject({answer: 'Oi!'});
-    expect(doubt.thought).toHaveLength(1);
+    expect(hard.sent).toHaveLength(0);
 
     // Without a strong one the option is not even there.
     const alone = setup(['conversar', 'Oi!']);
@@ -387,14 +384,14 @@ describe('runJarvisAgent', () => {
         message: 'Não há app.',
         screen: 'App: X',
       });
-    const {run, sent, last} = setup(['fazer', 'voltar'], {
+    const {run, sent, last} = setup(['fazer', 'voltar', 'pronto', 'nao'], {
       task: 'abre a loja e entra',
       habits,
       act,
     });
     await expect(run()).resolves.toMatchObject({answer: 'Pronto.'});
     expect(habits.forget).toHaveBeenCalledWith(habits.all[0]);
-    expect(last(sent[1]!)).toContain('Já feito: Não há app.');
+    expect(last(sent[1]!)).toContain('1. Não há app.');
   });
 
   it('forgets a way when the same order comes again at once', async () => {

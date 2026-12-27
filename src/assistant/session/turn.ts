@@ -5,7 +5,7 @@ import type {
   CompletionTimings,
 } from '../../utils/completionTypes';
 import {stopQuietly} from '../../utils/stopQuietly';
-import {aimOf, certainty, type Aim} from '../core/choice';
+import {pickOf} from '../core/choice';
 import {lineOf, parseText, wordGrammar} from '../core/telegram';
 
 import type {Brain} from './strong';
@@ -48,7 +48,7 @@ export interface TurnOptions {
   /** The strong model, loaded on its first use; null when it cannot be. */
   strong?: () => Promise<Brain | null>;
   onAnswer: (delta: string) => void;
-  onThink?: (who: Who) => void;
+  onThink?: () => void;
   onStep?: (cost: StepCost) => void;
   /** One line per thing thought or done, for the person to see afterwards. */
   onLog?: (line: string) => void;
@@ -56,7 +56,7 @@ export interface TurnOptions {
 
 /** An answer runs a few sentences; every other line is short. */
 export const ANSWER_TOKENS = 400;
-const WORD_TOKENS = 12;
+const WORD_TOKENS = 16;
 const LIKELY_TOKENS = 20;
 
 export interface AskExtra {
@@ -69,31 +69,28 @@ export interface AskExtra {
   aloud?: boolean;
   /** Said before it, whatever it writes. */
   opening?: string;
+  /** Beside the real work: it must not look like the thinking. */
+  quiet?: boolean;
 }
 
 export interface Choice<T extends string> {
   word: T;
   /** From 0 to 1; 1 when the engine does not say. */
   sure: number;
+  /** What came second. */
+  rival?: T;
 }
 
 export interface Mind {
   /** There is a strong model besides the fast one. */
   readonly two: boolean;
   ask: (messages: Message[], extra?: AskExtra) => Promise<string>;
-  /** One word out of a few; null when the engine wrote something else. */
+  /** One word or number out of a few; null when the engine wrote something else. */
   choose: <T extends string>(
     messages: Message[],
     words: readonly T[],
     who?: Who,
   ) => Promise<Choice<T> | null>;
-  /** One line of commands for the screen, and how sure it was of the item. */
-  step: (
-    messages: Message[],
-    grammar: string,
-    targets: readonly string[],
-    extra?: AskExtra,
-  ) => Promise<{written: string; aim: Aim | null}>;
   /** Speaks what is left of an answer. */
   say: (answer: string) => void;
 }
@@ -148,18 +145,31 @@ export const createMind = (options: TurnOptions): Mind => {
     }
   };
 
+  /** One model answers one thing at a time; the two may work side by side. */
+  const queue: Record<Who, Promise<unknown>> = {
+    fast: Promise.resolve(),
+    strong: Promise.resolve(),
+  };
+  const inTurn = <T>(who: Who, work: () => Promise<T>): Promise<T> => {
+    const result = queue[who].then(work);
+    queue[who] = result.catch(() => {});
+    return result;
+  };
+
   /** Tries whoever was asked for; the fast one covers for the strong. */
   const run = async (
     wanted: Who,
     messages: Message[],
     params: Partial<ApiCompletionParams>,
     hear: (raw: string) => void = () => {},
+    quiet = false,
   ): Promise<{
     written: string;
     result: Partial<CompletionResult>;
     label: string;
   }> => {
-    const by = async (who: Who, brain: Brain) => {
+    const nothing = {written: '', result: {}, label: 'cancelado'};
+    const answerBy = async (who: Who, brain: Brain) => {
       const startedAt = Date.now();
       const {result, written} = await complete(brain, messages, params, hear);
       options.onStep?.({
@@ -170,12 +180,17 @@ export const createMind = (options: TurnOptions): Mind => {
       });
       return {result, written, label: `${seconds(startedAt)} ${NAMES[who]}`};
     };
-    const nothing = {written: '', result: {}, label: 'cancelado'};
+    const by = (who: Who, brain: Brain) =>
+      inTurn(who, async () =>
+        signal.aborted ? nothing : answerBy(who, brain),
+      );
     if (signal.aborted) {
       return nothing;
     }
+    if (!quiet) {
+      options.onThink?.();
+    }
     if (wanted === 'strong' && options.strong) {
-      options.onThink?.('strong');
       const brain = await options.strong();
       if (signal.aborted) {
         return nothing;
@@ -194,7 +209,6 @@ export const createMind = (options: TurnOptions): Mind => {
         onLog?.('O poderoso não carregou; o rápido fez no lugar dele.');
       }
     }
-    options.onThink?.('fast');
     return by('fast', {engine: options.engine, stop: options.stop});
   };
 
@@ -221,25 +235,10 @@ export const createMind = (options: TurnOptions): Mind => {
               }
             }
           : undefined,
+        extra.quiet,
       );
       onLog?.(`${label}: ${written.trim()}`);
       return written;
-    },
-    step: async (messages, grammar, targets, extra = {}) => {
-      const {written, result, label} = await run(
-        extra.who ?? 'fast',
-        messages,
-        {
-          ...params({...extra, grammar}),
-          n_probs: LIKELY_TOKENS,
-          post_sampling_probs: false,
-        },
-      );
-      const aim = aimOf(result.completion_probabilities ?? [], targets);
-      onLog?.(
-        `${label}: ${written.trim()}${aim ? ` (${percent(aim.sure)} certo)` : ''}`,
-      );
-      return {written, aim};
     },
     choose: async <T extends string>(
       messages: Message[],
@@ -255,13 +254,22 @@ export const createMind = (options: TurnOptions): Mind => {
         post_sampling_probs: false,
       });
       const line = lineOf(written).toLowerCase();
-      const word = words.find(w => line === w || line.startsWith(`${w} `));
-      const shares = result.completion_probabilities?.[0]?.probs;
-      const sure = word && shares ? certainty(word, words, shares) : null;
+      const word =
+        words.find(w => line === w.toLowerCase()) ??
+        words.find(w => line.startsWith(`${w.toLowerCase()} `));
+      const pick = word
+        ? pickOf(result.completion_probabilities ?? [], word, words)
+        : null;
       onLog?.(
-        `${label}: ${line}${sure === null ? '' : ` (${percent(sure)} certo)`}`,
+        `${label}: ${line}${pick ? ` (${percent(pick.sure)} certo)` : ''}`,
       );
-      return word ? {word, sure: sure ?? 1} : null;
+      return word
+        ? {
+            word,
+            sure: pick?.sure ?? 1,
+            ...(pick?.rival ? {rival: pick.rival as T} : {}),
+          }
+        : null;
     },
   };
 };

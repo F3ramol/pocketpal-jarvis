@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION_SUFFIX = '-jarvis.12'
+VERSION_SUFFIX = '-jarvis.13'
 WHISPER_FILE = 'cpp/jsi/RNWhisperJSI.cpp'
 WHISPER_HUNK = '''diff --git a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp b/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
 --- a/node_modules/whisper.rn/cpp/jsi/RNWhisperJSI.cpp
@@ -216,6 +216,8 @@ def patch_whisper(root: Path) -> None:
       prompt?: string;
       /** Encoder window in 20 ms steps; 1500 (30 s) when left out. */
       audioCtx?: number;
+      /** Alternatives kept while decoding; greedy when left out. */
+      beamSize?: number;
     },'''
     with Source(root, 'src/services/asr/types.ts') as s:
         s.replace(options, wider)
@@ -224,6 +226,7 @@ def patch_whisper(root: Path) -> None:
         s.replace('''      prompt: opts.prompt,
 ''', '''      prompt: opts.prompt,
       ...(opts.audioCtx ? {audioCtx: opts.audioCtx} : {}),
+      ...(opts.beamSize ? {beamSize: opts.beamSize} : {}),
 ''')
     # whisper.rn declares audioCtx but never reads it for whisper models.
     # patch-package applies this file during `yarn install`.

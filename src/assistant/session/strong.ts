@@ -9,9 +9,9 @@ import {ModelOrigin, type Model} from '../../utils/types';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
 /**
- * The strong model: loaded beside the fast one only when an order needs it,
- * and freed when the session ends. Anything that goes wrong here leaves the
- * fast model in charge, never the person without an answer.
+ * The strong model: it understands the order and chooses each step, beside the
+ * fast one, which speaks. Anything that goes wrong here leaves the fast model
+ * in charge, never the person without an answer.
  */
 
 export interface Brain {
@@ -30,6 +30,8 @@ const MAX_CONTEXT = 4096;
 let loading: {id: string; done: Promise<Loaded | null>} | null = null;
 /** Tried once per session: a second try would only cost the wait again. */
 let failedId: string | null = null;
+/** It may be reading ahead what comes in every order. */
+let warming: Promise<void> = Promise.resolve();
 
 const chosen = (): Model | undefined =>
   modelStore.availableModels.find(
@@ -83,7 +85,7 @@ const load = async (model: Model): Promise<Loaded | null> => {
   };
 };
 
-export const openStrong = async (): Promise<Brain | null> => {
+const open = async (): Promise<Brain | null> => {
   if (!hasStrong()) {
     return null;
   }
@@ -110,7 +112,37 @@ export const openStrong = async (): Promise<Brain | null> => {
   return loaded?.brain ?? null;
 };
 
+/** Ready to answer; one model cannot do two things at once. */
+export const openStrong = async (): Promise<Brain | null> => {
+  const brain = await open();
+  await warming;
+  return brain;
+};
+
+/** Loads it and has it read ahead, while the person still speaks. */
+export const warmStrong = (
+  read: (brain: Brain) => Promise<void>,
+): Promise<void> => {
+  warming = warming
+    .then(async () => {
+      const brain = await open();
+      if (brain) {
+        await read(brain);
+      }
+    })
+    .catch(error => {
+      console.warn('[jarvis] strong model not warmed:', error);
+    });
+  return warming;
+};
+
+/** A new conversation may try again what did not fit in the last one. */
+export const forgetStrongFailure = (): void => {
+  failedId = null;
+};
+
 export const closeStrong = async (): Promise<void> => {
+  await warming;
   const current = loading;
   loading = null;
   failedId = null;

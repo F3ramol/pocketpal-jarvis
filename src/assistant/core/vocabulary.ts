@@ -23,8 +23,9 @@ export const DEFAULT_VOCABULARY = [
   'Jarvis',
 ];
 
-/** Whisper keeps only the last 224 prompt tokens. */
-const PROMPT_CHARS = 420;
+/** Installed apps named to the recognizer. */
+const APPS_CHARS = 140;
+const CUSTOM_CHARS = 200;
 
 export const parseCustomVocabulary = (text: string): string[] =>
   text
@@ -32,13 +33,9 @@ export const parseCustomVocabulary = (text: string): string[] =>
     .map(word => word.trim())
     .filter(Boolean);
 
-/** User words first, then installed apps, then the defaults, without repeats. */
-export const buildVocabulary = (
-  custom: string[],
-  appLabels: string[],
-): string[] => {
+const distinct = (words: readonly string[]): string[] => {
   const seen = new Set<string>();
-  return [...custom, ...DEFAULT_VOCABULARY, ...appLabels].filter(word => {
+  return words.filter(word => {
     const key = normalize(word);
     if (!key || key.length > 30 || seen.has(key)) {
       return false;
@@ -48,17 +45,59 @@ export const buildVocabulary = (
   });
 };
 
-export const buildWhisperPrompt = (vocabulary: string[]): string => {
-  const intro = 'Comando em português do Brasil, com nomes em inglês: ';
-  let words = '';
-  for (const word of vocabulary) {
-    const next = words ? `${words}, ${word}` : word;
-    if (intro.length + next.length + 1 > PROMPT_CHARS) {
+/** Words that may be corrected: the person's first, then the defaults. */
+export const buildVocabulary = (custom: readonly string[]): string[] =>
+  distinct([...custom, ...DEFAULT_VOCABULARY]);
+
+const listUpTo = (words: readonly string[], limit: number): string => {
+  let list = '';
+  for (const word of words) {
+    const next = list ? `${list}, ${word}` : word;
+    if (next.length > limit) {
       break;
     }
-    words = next;
+    list = next;
   }
-  return `${intro}${words}.`;
+  return list;
+};
+
+const EXAMPLE =
+  'Eu uso WhatsApp, YouTube e Spotify. Jarvis, pesquisa isso no Firefox e depois toca uma música.';
+
+/**
+ * Whisper goes on in the style of the prompt. Whole sentences make it write
+ * whole sentences; a long list of names makes it hear names everywhere.
+ */
+export const buildWhisperPrompt = (
+  custom: readonly string[],
+  appLabels: readonly string[] = [],
+): string => {
+  const known = new Set(normalize(EXAMPLE).split(' '));
+  const own = listUpTo(distinct(custom), CUSTOM_CHARS);
+  const apps = listUpTo(
+    distinct(appLabels).filter(label => !known.has(normalize(label))),
+    APPS_CHARS,
+  );
+  return [own && `${own}.`, apps && `Uso ${apps}.`, EXAMPLE]
+    .filter(Boolean)
+    .join(' ');
+};
+
+/** Far more than anyone says in a second. */
+const MAX_CHARS_PER_S = 32;
+
+/** Nothing, the same words over and over, or too many for so little sound. */
+export const looksBroken = (text: string, ms: number): boolean => {
+  const words = normalize(text).split(' ').filter(Boolean);
+  if (words.length === 0 || text.length > 20 + (ms / 1000) * MAX_CHARS_PER_S) {
+    return true;
+  }
+  const groups = new Map<string, number>();
+  for (let i = 0; i + 3 <= words.length; i++) {
+    const group = words.slice(i, i + 3).join(' ');
+    groups.set(group, (groups.get(group) ?? 0) + 1);
+  }
+  return Math.max(0, ...groups.values()) >= 3;
 };
 
 /** Sentences Whisper invents on noise, learned from subtitled video. */
@@ -74,12 +113,16 @@ const HALLUCINATIONS = [
   'thank you for watching',
 ];
 
+/** On noise it may also repeat what it was given. */
+const EXAMPLE_PARTS = EXAMPLE.split('.').map(normalize).filter(Boolean);
+
 export const isHallucination = (text: string): boolean => {
   const plain = normalize(text);
   return (
     !plain ||
     HALLUCINATIONS.some(phrase => plain.startsWith(phrase)) ||
-    plain.startsWith('comando em portugues do brasil')
+    plain === normalize(EXAMPLE) ||
+    EXAMPLE_PARTS.includes(plain)
   );
 };
 

@@ -178,9 +178,14 @@ export const runAndroidAction = async (
         message: 'Tela lida.',
         screen: await AssistantBridge.readScreen(),
       };
-    case 'tocar': {
+    case 'tocar':
+    case 'segurar': {
+      const press =
+        action.acao === 'tocar'
+          ? AssistantBridge.tap
+          : AssistantBridge.longPress;
       const result = await guarded(
-        confirmed => AssistantBridge.tap(action.alvo, confirmed),
+        confirmed => press(action.alvo, confirmed),
         confirm,
         action.alvo,
       );
@@ -189,7 +194,9 @@ export const runAndroidAction = async (
       }
       switch (result.status) {
         case 'ok':
-          return finish(`Toquei em "${result.label || action.alvo}".`);
+          return finish(
+            `${action.acao === 'tocar' ? 'Toquei em' : 'Segurei'} "${result.label || action.alvo}".`,
+          );
         case 'blocked':
           return fail(BLOCKED);
         case 'not_found':
@@ -211,11 +218,11 @@ export const runAndroidAction = async (
       );
       switch (result.status) {
         case 'ok':
-          return finish(
-            `Digitei "${action.texto}". Nada foi enviado ainda: use enter para pesquisar ou toque no botão de enviar.`,
-          );
+          return finish(`Digitei "${action.texto}". Nada foi enviado ainda.`);
         case 'blocked':
           return fail(BLOCKED);
+        case 'failed':
+          return fail('O campo não aceitou o texto.', true);
         default:
           return {
             ...(await fail(
@@ -249,6 +256,14 @@ export const runAndroidAction = async (
       return result.status === 'ok'
         ? finish('Rolei a tela.')
         : fail('Não dá para rolar mais nessa direção.');
+    }
+    case 'passar': {
+      const result = await AssistantBridge.swipe(
+        action.direcao === 'anterior' ? 'previous' : 'next',
+      );
+      return result.status === 'ok'
+        ? finish('Passei para o lado.')
+        : fail('O Android não aceitou.');
     }
     case 'voltar':
     case 'inicio': {

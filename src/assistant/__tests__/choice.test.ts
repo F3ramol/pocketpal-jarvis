@@ -1,40 +1,44 @@
-import {aimOf, certainty} from '../core/choice';
+import {pickOf} from '../core/choice';
 import {findHabit, forget, learn, makeHabit, parseHabits} from '../core/habits';
 import {Notebook} from '../core/notebook';
 import {renderProfile, withFact} from '../core/profile';
 import type {AndroidAction} from '../core/protocol';
 
 describe('how sure a choice was', () => {
-  const words = ['pesquisar', 'pensar', 'fazer'];
-  it('counts only the words that were allowed', () => {
-    const shares = [
+  it('counts only what was allowed, and tells what came second', () => {
+    const probs = [
       {tok_str: 'O', prob: 0.5},
-      {tok_str: ' pes', prob: 0.3},
-      {tok_str: 'f', prob: 0.1},
+      {tok_str: ' 3', prob: 0.3},
+      {tok_str: '5', prob: 0.1},
     ];
-    expect(certainty('pesquisar', words, shares)).toBeCloseTo(0.75);
-    expect(certainty('fazer', words, shares)).toBeCloseTo(0.25);
-    expect(certainty('fazer', words, [{tok_str: 'O', prob: 1}])).toBeNull();
+    const pick = pickOf([{content: '3', probs}], '3', ['3', '5', 'voltar'])!;
+    expect(pick.sure).toBeCloseTo(0.75);
+    expect(pick.rival).toBe('5');
+    expect(
+      pickOf([{content: '3', probs: [{tok_str: 'O', prob: 1}]}], '3', ['3']),
+    ).toBeNull();
   });
 
-  it('finds the item, and what came second', () => {
+  it('follows a number written digit by digit', () => {
     const tokens = [
-      {content: 'to', probs: []},
-      {content: 'car', probs: []},
       {
-        content: ' 3',
+        content: '1',
         probs: [
-          {tok_str: ' 3', prob: 0.4},
-          {tok_str: ' 5', prob: 0.6},
-          {tok_str: ' 9', prob: 0.9},
+          {tok_str: '1', prob: 0.8},
+          {tok_str: '2', prob: 0.2},
         ],
       },
-      {content: '; fim', probs: []},
+      {
+        content: '2',
+        probs: [
+          {tok_str: '2', prob: 0.5},
+          {tok_str: '4', prob: 0.5},
+        ],
+      },
     ];
-    const aim = aimOf(tokens, ['3', '5'])!;
-    expect(aim.sure).toBeCloseTo(0.4);
-    expect(aim.rival).toBe('5');
-    expect(aimOf([{content: 'voltar', probs: []}], ['3'])).toBeNull();
+    const pick = pickOf(tokens, '12', ['12', '14', '2'])!;
+    expect(pick.sure).toBeCloseTo(0.4);
+    expect(pick.rival).toBe('14');
   });
 });
 

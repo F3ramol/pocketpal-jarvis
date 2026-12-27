@@ -12,6 +12,7 @@ import {findHabit, forget, learn, parseHabits} from '../core/habits';
 import {Notebook} from '../core/notebook';
 import {factsOf} from '../core/profile';
 import type {AndroidAction} from '../core/protocol';
+import {narrate} from '../core/narrate';
 import {parseYesNo} from '../core/sensitive';
 import {AssistantBridge, type IslandState} from '../native/AssistantBridge';
 import {matchRecipe, recipeAction, type RecipeCall} from '../recipes/recipes';
@@ -30,11 +31,17 @@ import {
   loadVoiceReady,
   releaseIfUnwanted,
 } from './models';
-import {transcribe} from './recognizer';
+import {lastHeard, transcribe} from './recognizer';
 import {describeCost} from './cost';
-import {closeStrong, hasStrong, openStrong} from './strong';
+import {
+  closeStrong,
+  forgetStrongFailure,
+  hasStrong,
+  openStrong,
+} from './strong';
 import type {Exchange} from './talk';
-import type {StepCost, Who} from './turn';
+import type {StepCost} from './turn';
+import {Narrator} from './narrator';
 import {openSpeaker, type Speaker} from './voice';
 
 const FIRST_WAIT_MS = 8000;
@@ -46,7 +53,9 @@ const DRAFT_MS = 30 * 60_000;
 /** A model already in memory is ready well before this. */
 const LOADED_MS = 400;
 const SLOW_THOUGHT_S = 4;
-const MAX_LOG = 80;
+/** Then it also says that it is still at it, once. */
+const VERY_SLOW_S = 9;
+const MAX_LOG = 160;
 /** After this long an unanswered question is forgotten. */
 const PENDING_MS = 2 * 60_000;
 
@@ -62,6 +71,10 @@ const describeAction = (action: AndroidAction): string => {
         : `Tocando em ${action.alvo}`;
     case 'digitar':
       return `Digitando: ${action.texto}`;
+    case 'segurar':
+      return `Segurando ${action.alvo}`;
+    case 'passar':
+      return 'Passando para o lado';
     case 'enter':
       return 'Confirmando';
     case 'rolar':
@@ -105,8 +118,10 @@ export class JarvisSession {
   private answerConfirm: ((yes: boolean) => void) | null = null;
   /** Set when the bubble cut the answer short; the loop then listens again. */
   private interrupted = false;
-  /** An order is being done in stages, and can be corrected halfway. */
-  private inStages = false;
+  /** An order is being done on the screen, and can be corrected halfway. */
+  private onScreen = false;
+  /** Speaks beside the work; every other voice waits for it. */
+  private readonly narrator = new Narrator();
   /** Ends the running reply without ending the session. */
   private stopTurn: (() => void) | null = null;
   private onSpeechCancelled: (() => void) | null = null;
@@ -167,11 +182,12 @@ export class JarvisSession {
         this.answerConfirm?.(false);
         return;
       case 'working':
-        if (!this.inStages) {
+        if (!this.onScreen) {
           this.cancel();
           return;
         }
         // Stops where it is and listens: "não, o outro botão".
+        this.narrator.stop();
         this.interrupted = true;
         this.stopTurn?.();
         return;
@@ -196,6 +212,7 @@ export class JarvisSession {
 
   private silence(): void {
     this.speaker?.cancel().catch(() => {});
+    this.narrator.stop();
     this.onSpeechCancelled?.();
   }
 
@@ -228,9 +245,14 @@ export class JarvisSession {
       taps.remove();
       buttons.remove();
       this.phase = 'idle';
+      await this.narrator.quiet();
       jarvisRuntime.sessionActive = false;
-      // Two models in memory are for the time of a hard order only.
-      await closeStrong();
+      if (jarvisRuntime.keepLoaded) {
+        // Loading it again at every tap would be the longest wait of all.
+        forgetStrongFailure();
+      } else {
+        await closeStrong();
+      }
       await releaseIfUnwanted();
     }
   }
@@ -268,7 +290,7 @@ export class JarvisSession {
     let waitMs = FIRST_WAIT_MS;
     // The mic opens now; the models load while the person talks.
     while (!this.abort.signal.aborted) {
-      const pcm = this.hear(waitMs, 'listening', 'Estou escutando');
+      const pcm = this.hear(waitMs, 'listening', 'Pode falar');
       const recognizer = inBackground(ensureRecognizer());
       const model = inBackground(
         remembered.then(() => ensureModel(this.history)),
@@ -314,11 +336,18 @@ export class JarvisSession {
     title: string,
     detail = '',
   ): Promise<Uint8Array | null> {
-    this.phase = state === 'confirm' ? 'confirming' : 'listening';
-    this.island(state, title, detail);
+    // It must not hear itself.
+    await this.narrator.quiet();
+    const isConfirm = state === 'confirm';
+    this.phase = isConfirm ? 'confirming' : 'listening';
+    // What is said before the microphone opens is lost, so it is not told to
+    // speak until then.
+    this.island(state, isConfirm ? title : 'Um instante', detail);
     this.listening = listen({
       signal: this.abort.signal,
       waitMs,
+      quick: isConfirm,
+      onReady: isConfirm ? undefined : () => this.island(state, title, detail),
       onLevel: level => AssistantBridge.setLevel(level),
     });
     try {
@@ -471,7 +500,10 @@ export class JarvisSession {
       call,
       question => this.confirm(question, voice),
       this.abort.signal,
-      title => this.island('acting', title, call.recipe.descricao),
+      title => {
+        this.island('acting', title, call.recipe.descricao);
+        this.tell(`${title}.`);
+      },
     );
     if (outcome.kind !== 'ask') {
       return outcome;
@@ -497,6 +529,7 @@ export class JarvisSession {
     tries = 0,
   ): Promise<string | null> {
     this.island('acting', 'Preparando', heard);
+    this.narrator.use(voice);
     const outcome = await this.perform(call, voice, rest, tries);
     if (this.abort.signal.aborted) {
       return null;
@@ -538,6 +571,7 @@ export class JarvisSession {
     if (!lease) {
       throw new JarvisError('O modelo não está carregado.');
     }
+    this.narrator.use(voice);
     const speech = this.openSpeech(voice);
     const onAbort = () => lease.abort();
     this.abort.signal.addEventListener('abort', onAbort);
@@ -545,16 +579,21 @@ export class JarvisSession {
     const steps: StepCost[] = [];
     let stage = heard;
     this.confirmMs = 0;
-    const log: string[] = [`Pedido: ${heard}`];
+    const log: string[] = [
+      `Ouvi (${lastHeard.tier}): ${lastHeard.raw}`,
+      ...(lastHeard.raw === heard ? [] : [`Pedido: ${heard}`]),
+    ];
     // A long thought must not look like a frozen one.
     let thinkingSince: number | null = Date.now();
-    let who: Who = 'fast';
-    const thinking = () =>
-      who === 'strong' ? 'Pensando com o poderoso' : 'Pensando';
+    let saidSlow = false;
     const clock = setInterval(() => {
       const waited = Math.round((Date.now() - (thinkingSince ?? 0)) / 1000);
       if (thinkingSince !== null && waited >= SLOW_THOUGHT_S) {
-        this.island('thinking', `${thinking()} há ${waited} s`, stage);
+        this.island('thinking', `Pensando há ${waited} s`, stage);
+        if (waited >= VERY_SLOW_S && this.onScreen && !saidSlow) {
+          saidSlow = true;
+          this.tell('Ainda estou olhando a tela.');
+        }
       }
     }, 1000);
     try {
@@ -585,24 +624,23 @@ export class JarvisSession {
         onAction: step => {
           thinkingSince = null;
           this.island('acting', describeAction(step), stage);
+          this.tell(narrate(step));
         },
+        onSay: text => this.tell(text),
         onLog: line => log.push(line),
-        onThink: now => {
+        onThink: () => {
           thinkingSince = Date.now();
-          if (who !== now) {
-            who = now;
-            this.island('thinking', thinking(), stage);
-          }
         },
         web: !jarvisSettings.offline,
         onSearch: query => {
           thinkingSince = null;
           this.island('acting', `Pesquisando: ${query}`, stage);
+          this.tell(`Pesquisando ${query}.`);
         },
-        onStage: (number, total, text) => {
-          this.inStages = true;
-          stage = `Etapa ${number} de ${total}: ${text}`;
-          this.island('thinking', 'Pensando', stage);
+        onTurn: turn => {
+          this.onScreen = true;
+          stage = turn > 1 ? `Passo ${turn}: ${heard}` : heard;
+          this.island('thinking', 'Olhando a tela', stage);
         },
         onStep: cost => steps.push(cost),
         notes: this.notes,
@@ -642,9 +680,16 @@ export class JarvisSession {
         );
       }
       this.stopTurn = null;
-      this.inStages = false;
+      this.onScreen = false;
       this.abort.signal.removeEventListener('abort', onAbort);
       lease.end();
+    }
+  }
+
+  /** Said beside the work, when there is a voice and nobody else speaks. */
+  private tell(text: string | null): void {
+    if (text && jarvisSettings.narrates && !this.abort.signal.aborted) {
+      this.narrator.say(text);
     }
   }
 
@@ -668,6 +713,7 @@ export class JarvisSession {
         : this.island('thinking', 'Respondendo', text);
     const open = async () => {
       const chosen = await voice.catch(() => null);
+      await this.narrator.quiet();
       if (!chosen || closed) {
         return;
       }
@@ -735,6 +781,7 @@ export class JarvisSession {
       this.phase = 'confirming';
       this.island('speaking', question);
       const chosen = await voice.catch(() => null);
+      await this.narrator.quiet();
       if (chosen && !this.abort.signal.aborted) {
         const speaker = openSpeaker(chosen, () => {});
         this.speaker = speaker;
@@ -790,6 +837,7 @@ export class JarvisSession {
         this.phase = 'confirming';
         this.island('confirm', question, detail);
         const chosen = await voice.catch(() => null);
+        await this.narrator.quiet();
         if (chosen && decided === null) {
           const speaker = openSpeaker(chosen, () => {});
           this.speaker = speaker;

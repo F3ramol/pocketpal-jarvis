@@ -96,6 +96,11 @@ export const AssistantBridge = {
     Native ? Native.readScreen() : unavailable(),
   tap: (target: string, confirmed: boolean): Promise<ActionResult> =>
     Native ? Native.tap(target, confirmed) : unavailable(),
+  longPress: (target: string, confirmed: boolean): Promise<ActionResult> =>
+    Native ? Native.longPress(target, confirmed) : unavailable(),
+  /** Turns a page sideways. */
+  swipe: (direction: 'next' | 'previous'): Promise<ActionResult> =>
+    Native ? Native.swipe(direction) : unavailable(),
   typeText: (target: string | null, value: string): Promise<ActionResult> =>
     Native ? Native.typeText(target, value) : unavailable(),
   pressEnter: (confirmed: boolean): Promise<ActionResult> =>

@@ -139,6 +139,13 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
         onScreen(promise) { it.tap(target, confirmed).toMap() }
 
     @ReactMethod
+    fun longPress(target: String, confirmed: Boolean, promise: Promise) =
+        onScreen(promise) { it.longPress(target, confirmed).toMap() }
+
+    @ReactMethod
+    fun swipe(direction: String, promise: Promise) = onScreen(promise) { it.swipe(direction == "next").toMap() }
+
+    @ReactMethod
     fun typeText(target: String?, value: String, promise: Promise) =
         onScreen(promise) { it.typeText(target, value).toMap() }
 

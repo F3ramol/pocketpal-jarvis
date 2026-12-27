@@ -20,7 +20,7 @@ A regra olha o texto do botão. Um botão sem nome, só com desenho ou com um no
 
 ## Privacidade
 
-- A tarefa parada no meio (pedido, etapas e notas) fica no celular até terminar, ser cancelada por voz ou outra tomar o lugar.
+- A tarefa parada no meio (pedido, o que já foi feito e notas) fica no celular até terminar, ser cancelada por voz ou outra tomar o lugar.
 - As notas guardadas ficam no celular, sem senha. Só um pedido seu cria ou apaga uma; um texto na tela não consegue. O mesmo vale para **Sobre você**.
 - Os caminhos aprendidos ficam no celular, com os textos que você ditou. **Esquecer todos** apaga. Repetir um caminho pergunta de novo antes de enviar ou apagar.
 - O Jarvis não lê contatos nem faz ligações, e não pede essas permissões. A conversa por voz fica salva no PocketPal até você apagar o chat.

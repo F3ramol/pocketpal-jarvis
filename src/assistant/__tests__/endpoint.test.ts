@@ -27,15 +27,27 @@ const play = (parts: Array<[amplitude: number, ms: number]>) => {
 describe('SpeechEndpoint', () => {
   it('ends soon after the person stops', () => {
     const result = play([[0.0005, 1000], [0.2, 1500], [0.0005, 3000]]); // prettier-ignore
-    expect(result!.ms).toBeGreaterThanOrEqual(3100);
-    expect(result!.ms).toBeLessThanOrEqual(3300);
+    expect(result!.ms).toBeGreaterThanOrEqual(3350);
+    expect(result!.ms).toBeLessThanOrEqual(3600);
     // The quiet around the sentence is cut.
-    expect(result!.heardMs).toBeLessThan(2200);
+    expect(result!.heardMs).toBeLessThan(2500);
     expect(result!.heardMs).toBeGreaterThan(1500);
   });
 
   it('hears speech that begins at once', () => {
     expect(play([[0.2, 1200], [0.0005, 2000]])).not.toBeNull(); // prettier-ignore
+  });
+
+  it('waits for who stops to think after a few words', () => {
+    const quiet = 0.0005;
+    const result = play([[quiet, 1000], [0.2, 600], [quiet, 1000], [0.2, 1500], [quiet, 3000]]); // prettier-ignore
+    expect(result!.heardMs).toBeGreaterThan(3000);
+  });
+
+  it('keeps the beginning of a soft voice that starts at once', () => {
+    // Below what counts as speech while the room is still unknown.
+    const result = play([[0.012, 700], [0.0004, 200], [0.012, 1200], [0.0004, 3000]]); // prettier-ignore
+    expect(result!.heardMs).toBeGreaterThan(2000);
   });
 
   it('also ends in a noisy place', () => {

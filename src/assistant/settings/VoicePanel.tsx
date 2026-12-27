@@ -24,11 +24,11 @@ import {
 } from '../session/voice';
 
 import {jarvisSettings} from './jarvisSettings';
-import {Block, Hint, Panel, Picker, styles, useTask} from './ui';
+import {Block, Hint, Panel, Picker, styles, Toggle, useTask} from './ui';
 
 const TIER_HINT: Record<AsrTier, string> = {
-  base: 'O mais rápido.',
-  small: 'Entende melhor português e nomes em inglês.',
+  base: 'O mais rápido, mas o que mais erra em português.',
+  small: 'Recomendado para o Jarvis: entende bem melhor.',
   'large-turbo': 'Muito lento na maioria dos celulares.',
 };
 
@@ -196,6 +196,12 @@ export const VoicePanel = observer(() => {
         </Button>
         {message}
       </Block>
+      <Toggle
+        title="Falar enquanto trabalha"
+        hint="Conta o que vai fazer e cada passo na tela, sem parar para falar."
+        value={jarvisSettings.narrates}
+        onChange={jarvisSettings.setNarrates}
+      />
     </Panel>
   );
 });

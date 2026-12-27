@@ -40,7 +40,7 @@ describe('app names spoken in Portuguese', () => {
 });
 
 describe('transcripts', () => {
-  const vocabulary = buildVocabulary(['PocketPal'], ['Nubank']);
+  const vocabulary = buildVocabulary(['PocketPal']);
 
   it('restores the spelling of foreign names only', () => {
     expect(
@@ -52,14 +52,17 @@ describe('transcripts', () => {
 
   it('puts the words of the person first and stays within the prompt', () => {
     const many = Array.from({length: 200}, (_, i) => `Aplicativo ${i}`);
-    const prompt = buildWhisperPrompt(buildVocabulary(['PocketPal'], many));
-    expect(prompt).toContain('PocketPal, WhatsApp');
+    const prompt = buildWhisperPrompt(['PocketPal', 'Obsidian'], many);
+    expect(prompt).toMatch(/^PocketPal, Obsidian\. Uso Aplicativo 0, /);
     expect(prompt.length).toBeLessThanOrEqual(420);
   });
 
   it('drops what Whisper invents on silence', () => {
     expect(isHallucination('Legendas pela comunidade Amara.org')).toBe(true);
     expect(isHallucination(' ... ')).toBe(true);
+    // On noise it may repeat what it was given to read.
+    expect(isHallucination('Eu uso WhatsApp, YouTube e Spotify.')).toBe(true);
+    expect(isHallucination('Abre o WhatsApp.')).toBe(false);
     expect(isHallucination('Obrigado')).toBe(false);
   });
 });
@@ -89,10 +92,6 @@ describe('fast commands', () => {
     'eu quero abrir o Firefox',
     'entrar no Firefox',
   ])('opens the app in "%s"', text => {
-    const all = [
-      ...apps,
-      {packageName: 'org.mozilla.firefox', label: 'Firefox'},
-    ];
     expect(parseFastCommand(text, apps, now)).toMatchObject({
       action: {acao: 'abrir_app', app: 'org.mozilla.firefox'},
     });

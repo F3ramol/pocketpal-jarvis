@@ -5,9 +5,9 @@ import {compactScreen, itemLabel} from '../core/screen';
 import {bestLines} from '../search/web';
 
 import type {AgentOptions, AgentOutcome} from './agent';
+import {runCycle} from './cycle';
 import {sayFrom} from './research';
 import {runSequence} from './sequence';
-import {runStages} from './stages';
 import type {Mind} from './turn';
 
 const FACT_CHARS = 1500;
@@ -24,7 +24,7 @@ export const replay = async (
 ): Promise<AgentOutcome> => {
   const {signal, task, habits} = options;
   options.onLog?.('Já sei o caminho: repeti o que funcionou da outra vez.');
-  options.onStage?.(1, 1, task);
+  options.onTurn?.(1);
   const startedAt = Date.now();
   const report = await runSequence(steps, {
     act: options.act ?? runAndroidAction,
@@ -38,7 +38,7 @@ export const replay = async (
   }
   const end = (answer: string): AgentOutcome => {
     mind.say(answer);
-    return {answer, acted: true, action: `fazer ${task}`};
+    return {answer, acted: true, action: habit.wantsAnswer ? 'ver' : 'fazer'};
   };
   if (report.refused) {
     return end('Tudo bem, deixei como estava.');
@@ -66,5 +66,5 @@ export const replay = async (
   }
   habits?.forget(habit);
   options.onLog?.(`O caminho mudou, esqueci dele: ${report.message}`);
-  return runStages({...options, progress: report});
+  return runCycle({...options, progress: report}, {mind});
 };

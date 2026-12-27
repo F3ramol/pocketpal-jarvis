@@ -18,7 +18,7 @@ describe('compactScreen', () => {
     expect(short).toContain('41 Ana Paula');
     expect(short).toContain('42 [campo] Mensagem');
     expect(short).toContain('43 Câmera');
-    expect(short).toContain('Há mais itens');
+    expect(short).toContain('há mais itens');
     expect(short.length).toBeLessThan(280);
   });
 
