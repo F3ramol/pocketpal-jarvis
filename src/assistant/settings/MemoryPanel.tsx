@@ -17,6 +17,12 @@ const SAME = 'same';
 /** No strong model: the fast one does everything. */
 const NONE = 'none';
 
+const UNCOMPRESSED =
+  'Este arquivo é a versão F16, a mais lenta no celular. A versão Q8_0 do mesmo modelo responde quase igual e é bem mais rápida.';
+
+const isUncompressed = (model?: {name: string; filename?: string}): boolean =>
+  /[-_.](?:b?f16|f32)\b/i.test(`${model?.filename ?? ''} ${model?.name ?? ''}`);
+
 /** Who thinks, and what it remembers. */
 export const MemoryPanel = observer(() => {
   const {run, message} = useTask();
@@ -31,6 +37,7 @@ export const MemoryPanel = observer(() => {
   const powerful = strong.find(
     model => model.id === jarvisSettings.strongModelId,
   );
+  const fast = chosen ?? modelStore.activeModel;
   const label = ({name, size}: (typeof models)[number]) =>
     size > 0 ? `${name} (${(size / 1e9).toFixed(1)} GB)` : name;
   const habits = parseHabits(jarvisSettings.habits).length;
@@ -40,7 +47,7 @@ export const MemoryPanel = observer(() => {
   const paused = pausedJob(parseJob(jarvisSettings.unfinishedJob));
   const summary = [
     chosen?.name ?? 'Mesmo modelo do chat',
-    ...(powerful ? [`poderoso: ${powerful.name}`] : []),
+    powerful ? `poderoso: ${powerful.name}` : 'sem modelo poderoso',
     notes === 0 ? 'nenhuma nota' : `${notes} ${notes === 1 ? 'nota' : 'notas'}`,
   ].join(', ');
 
@@ -58,6 +65,7 @@ export const MemoryPanel = observer(() => {
           value={chosen?.id ?? SAME}
           onChange={id => jarvisSettings.setModelId(id === SAME ? null : id)}
         />
+        {isUncompressed(fast) ? <Hint>{UNCOMPRESSED}</Hint> : null}
       </Block>
       <Block
         title="Modelo poderoso"
@@ -73,6 +81,13 @@ export const MemoryPanel = observer(() => {
             jarvisSettings.setStrongModelId(id === NONE ? null : id)
           }
         />
+        {powerful ? null : (
+          <Hint>
+            Sem um modelo aqui, o rápido faz tudo sozinho, e um muito pequeno
+            costuma entender errado.
+          </Hint>
+        )}
+        {isUncompressed(powerful) ? <Hint>{UNCOMPRESSED}</Hint> : null}
         {powerful && jarvisSettings.strongProblem ? (
           <Hint>{jarvisSettings.strongProblem}</Hint>
         ) : null}

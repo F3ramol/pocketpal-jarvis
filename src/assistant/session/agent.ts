@@ -5,6 +5,7 @@ import type {
 } from '../core/AndroidActions';
 import {calculate} from '../core/calculator';
 import {findHabit, type Habit} from '../core/habits';
+import {isConfused, isEcho} from '../core/grounded';
 import {pausedJob} from '../core/job';
 import type {Notes} from '../core/notebook';
 import type {AndroidAction} from '../core/protocol';
@@ -20,13 +21,15 @@ import {
 import type {RecipeOutcome} from '../recipes/runRecipe';
 
 import {runCycle} from './cycle';
-import {requests, thinkManual} from './manuals';
+import {cycleRequests, requests, thinkManual} from './manuals';
+import {phraseQuestion} from './phrase';
 import {replay} from './replay';
 import {lookUp, type ResearchTools} from './research';
 import {conversation, past, then, type Exchange} from './talk';
 import {
   createMind,
   message,
+  type Message,
   type Mind,
   type TurnOptions,
   type Who,
@@ -92,6 +95,12 @@ const REPEATED_MS = 60_000;
 /** Exchanges the strong model reads: it starts from nothing every time. */
 const RECENT = 2;
 
+/** Less sure than this that the phone is needed, it thinks again. */
+const SURE_OF_PHONE = 0.85;
+const NOT_PHONE = new Set(['conversar', 'pesquisar', 'pensar', 'calcular']);
+/** A question has to be worth interrupting the person. */
+const SURE_TO_ASK = 0.6;
+
 const lost = 'Não consegui entender. Pode repetir de outro jeito?';
 
 /** Whether the order has these words, or something that sounds like them. */
@@ -136,8 +145,20 @@ const fillRecipe = async (
 export const runJarvisAgent = async (
   options: AgentOptions,
 ): Promise<AgentOutcome> => {
-  const {signal, notes, habits, web = true} = options;
   const mind = createMind(options);
+  try {
+    return await runOrder(options, mind);
+  } finally {
+    // The model may be lent to somebody else after this.
+    await mind.idle();
+  }
+};
+
+const runOrder = async (
+  options: AgentOptions,
+  mind: Mind,
+): Promise<AgentOutcome> => {
+  const {signal, notes, habits, web = true} = options;
   const decider: Who = mind.two ? 'strong' : 'fast';
 
   let {task} = options;
@@ -182,14 +203,37 @@ export const runJarvisAgent = async (
     if (signal.aborted) {
       break;
     }
-    const word = choice?.word ?? 'conversar';
-    const line = async (request: string) =>
-      parseWords(
-        await mind.ask(then(before, word, request), {
-          limit: LINE_TOKENS,
-          who: decider,
-        }),
+    let word = choice?.word ?? 'conversar';
+    if (choice?.rival && choice.sure < SURE_TO_ASK && word === 'perguntar') {
+      word = choice.rival;
+    } else if (
+      choice?.rival &&
+      choice.sure < SURE_OF_PHONE &&
+      (word === 'fazer' || word === 'ver') &&
+      NOT_PHONE.has(choice.rival)
+    ) {
+      // Touching the screen for a question is the worst mistake of all.
+      const need = await mind.choose(
+        then(before, word, cycleRequests.needsPhone),
+        ['sim', 'nao'],
+        decider,
       );
+      if (need?.word === 'nao') {
+        word = choice.rival;
+      }
+    }
+    /** With one model, everything goes on in the conversation it has read. */
+    let thread: Message[] = [...before, message('assistant', word)];
+    const line = async (request: string) => {
+      thread = [...thread, message('user', request)];
+      const written = parseWords(
+        await mind.ask(thread, {limit: LINE_TOKENS, who: decider}),
+      );
+      // Saying the name of the command again is no answer.
+      const text = isEcho(written, kinds) ? '' : written;
+      thread = [...thread, message('assistant', text || '-')];
+      return text;
+    };
     const talk = async (): Promise<AgentOutcome> => {
       const text = parseText(
         await mind.ask(then(before, 'conversar', requests.talk), {
@@ -239,6 +283,7 @@ export const runJarvisAgent = async (
           aloud: true,
           onLog: options.onLog,
           tools: options.searchTools,
+          ...(mind.two ? {} : {thread}),
         });
         return signal.aborted
           ? nothing
@@ -279,12 +324,17 @@ export const runJarvisAgent = async (
       }
       case 'perguntar': {
         canAsk = false;
-        const question = (await line(requests.question)).replace(/\?*$/, '?');
+        const missing = await line(requests.question);
         if (signal.aborted) {
           return nothing;
         }
-        if (question === '?') {
+        if (!missing) {
+          // It cannot say what it wants to know: then it is no question.
           continue;
+        }
+        const question = await phraseQuestion(mind, task, missing);
+        if (signal.aborted) {
+          return nothing;
         }
         if (!options.askPerson) {
           return end(question);
@@ -292,6 +342,9 @@ export const runJarvisAgent = async (
         const reply = await options.askPerson(question);
         if (!reply) {
           return end('Tudo bem, deixei para lá.');
+        }
+        if (isConfused(reply)) {
+          continue;
         }
         task = `${task} (${question} ${reply})`;
         continue;

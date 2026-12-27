@@ -1,5 +1,6 @@
 import type {CompletionEngine} from '../../utils/completionTypes';
 import {spokenDate} from '../core/commands';
+import {examplesLike} from '../core/examples';
 import {pausedJob, renderPaused} from '../core/job';
 import {renderKept, type Notes} from '../core/notebook';
 import {renderProfile} from '../core/profile';
@@ -60,6 +61,8 @@ export const conversation = (
         notes && renderKept(notes),
         renderPaused(pausedJob(notes?.job)),
         `${carry}(${spokenDate(now)}, ${clock}) ${task}`,
+        `Pedidos parecidos:\n${examplesLike(task)}`,
+        `Pedido: ${task}`,
         requests.kind,
       ]
         .filter(Boolean)

@@ -231,7 +231,7 @@ describe('JarvisSession', () => {
     jest.mocked(runJarvisAgent).mockImplementation(async options => {
       options.onSay?.('Vou abrir o jornal.');
       await new Promise(resolve => setTimeout(resolve, 5));
-      options.onAction({acao: 'tocar', alvo: 'Esportes'});
+      options.onSay?.('Tocando em Esportes.');
       await new Promise(resolve => setTimeout(resolve, 5));
       options.onAnswer('Pronto.');
       return {answer: 'Pronto.', acted: true};

@@ -22,7 +22,7 @@ describe('transcribe', () => {
     );
     expect(engine).toHaveBeenCalledTimes(1);
     const options = engine.mock.calls[0]![1] as Record<string, unknown>;
-    expect(options.audioCtx).toBeGreaterThanOrEqual(768);
+    expect(options.audioCtx).toBeGreaterThanOrEqual(640);
     expect(options.beamSize).toBeGreaterThan(1);
     expect(lastHeard).toEqual({raw: 'Abre o uatizap', tier: 'base'});
   });

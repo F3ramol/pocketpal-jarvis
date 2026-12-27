@@ -40,7 +40,8 @@ export const requests = {
   search: 'Escreva só as palavras da busca.',
   sum: 'Escreva só a conta, com números e sinais. Exemplo: 80 * 15 / 100',
   note: 'Escreva só o que é para lembrar, em uma frase curta.',
-  question: 'Escreva só a pergunta que falta fazer à pessoa, bem curta.',
+  question:
+    'O que falta saber? Responda em poucas palavras. Exemplo: qual das duas Anas',
   field: (question: string) =>
     `${question} Copie do pedido, só isso. Se a pessoa não disse, escreva: não disse`,
 };
@@ -75,7 +76,10 @@ export const cycleRequests = {
   app: 'Escreva só o nome do aplicativo.',
   site: 'Escreva só o endereço do site.',
   search: 'Escreva só as palavras da busca.',
-  question: 'Escreva só a pergunta para a pessoa, bem curta.',
+  question:
+    'O que falta saber? Responda em poucas palavras. Exemplo: qual das duas Anas',
+  needsPhone:
+    'Para atender a este pedido é mesmo preciso mexer na tela do celular? Responda sim ou nao:',
   hold: 'Número do item para segurar:',
   system: 'O quê?',
   timer: 'Quantos segundos? Escreva só o número.',
@@ -88,10 +92,9 @@ export const cycleRequests = {
     } Ainda falta fazer alguma parte? Responda nao ou sim:`,
 };
 
-/** The light model's part while the other one works: saying what comes. */
-export const ideaManual = `Você é a voz do Jarvis, que mexe no celular da pessoa. Ela acabou de pedir algo. Diga em uma frase curta e natural o que você vai fazer e como, começando com "Vou".
-Exemplo: Vou abrir o YouTube e procurar a música para você.
-Não diga que já fez. Não invente nomes.`;
+/** The light model's part: it turns a few words into what Jarvis says. */
+export const phraseManual = `Você é a voz do Jarvis, assistente que mexe no celular da pessoa. Outro modelo pensa; você transforma o que ele decidiu em uma frase falada, em português do Brasil, natural e curta.
+Diga só o que recebeu. Não invente nomes, números nem resultados.`;
 
 /** Says it: turns what was found into one spoken sentence. */
 export const sayManual = `Você é a voz do Jarvis. Responda à pessoa em português do Brasil, natural e curto, uma ou duas frases, sem listas nem símbolos.

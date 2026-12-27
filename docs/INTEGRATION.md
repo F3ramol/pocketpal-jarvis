@@ -19,6 +19,8 @@ Nenhum motor novo: LLM (`llama.rn`), reconhecimento (`whisper.rn`) e voz são os
 | `src/assistant/core` | regras sem React Native: comandos, protocolo, nomes, segurança |
 | `src/assistant/session/cycle.ts` | pedido no celular em ciclo: olhar, escolher um número, tocar, comparar |
 | `src/assistant/core/view.ts` | a tela em lista numerada; no mesmo lugar, só o que mudou |
+| `src/assistant/session/phrase.ts`, `core/grounded.ts` | as frases que o modelo rápido escreve, e a conferência de cada uma |
+| `src/assistant/core/examples.ts` | pedidos de exemplo; os mais parecidos vão junto na escolha |
 | `src/assistant/session/narrator.ts`, `core/narrate.ts` | o que ele fala enquanto trabalha |
 | `src/assistant/session/turn.ts`, `strong.ts` | toda chamada aos dois modelos; o poderoso é um segundo contexto do `llama.rn`, carregado enquanto a pessoa fala |
 | `src/assistant/core/choice.ts` | certeza de uma escolha, pelas probabilidades dos tokens (`n_probs`) |

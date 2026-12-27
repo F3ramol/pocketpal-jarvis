@@ -12,7 +12,6 @@ import {findHabit, forget, learn, parseHabits} from '../core/habits';
 import {Notebook} from '../core/notebook';
 import {factsOf} from '../core/profile';
 import type {AndroidAction} from '../core/protocol';
-import {narrate} from '../core/narrate';
 import {parseYesNo} from '../core/sensitive';
 import {AssistantBridge, type IslandState} from '../native/AssistantBridge';
 import {matchRecipe, recipeAction, type RecipeCall} from '../recipes/recipes';
@@ -90,6 +89,14 @@ const describeAction = (action: AndroidAction): string => {
     case 'sistema':
       return 'Ajustando o celular';
   }
+};
+
+const strongState = (): string => {
+  const {strongModelId, strongProblem} = jarvisSettings;
+  const model = modelStore.availableModels.find(({id}) => id === strongModelId);
+  return model
+    ? strongProblem || model.name
+    : 'nenhum escolhido (Pensar e lembrar › Modelo poderoso)';
 };
 
 /** Mark a promise as observed; whoever needs it awaits it later. */
@@ -580,6 +587,9 @@ export class JarvisSession {
     let stage = heard;
     this.confirmMs = 0;
     const log: string[] = [
+      hasStrong()
+        ? 'Modelos: o poderoso escolhe, o rápido fala.'
+        : 'Modelos: só o rápido. Ele escolhe e fala.',
       `Ouvi (${lastHeard.tier}): ${lastHeard.raw}`,
       ...(lastHeard.raw === heard ? [] : [`Pedido: ${heard}`]),
     ];
@@ -624,7 +634,6 @@ export class JarvisSession {
         onAction: step => {
           thinkingSince = null;
           this.island('acting', describeAction(step), stage);
-          this.tell(narrate(step));
         },
         onSay: text => this.tell(text),
         onLog: line => log.push(line),
@@ -673,9 +682,10 @@ export class JarvisSession {
           [
             describeCost(this.hearingMs, steps, this.confirmMs),
             // Which chip ran it says most about the speed.
-            `${modelStore.activeModel?.name ?? 'Modelo'}, em ${
+            `Rápido: ${modelStore.activeModel?.name ?? 'Modelo'}, em ${
               modelStore.contextInitParams.devices?.join('+') ?? 'automático'
             }`,
+            `Poderoso: ${strongState()}`,
           ].join('\n'),
         );
       }

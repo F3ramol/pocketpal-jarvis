@@ -4,23 +4,20 @@ import {
   type ActionReport,
 } from '../core/AndroidActions';
 import {makeHabit} from '../core/habits';
+import {isConfused, isEcho} from '../core/grounded';
 import {forgotten, type Job} from '../core/job';
 import {renderDraft} from '../core/notebook';
 import {renderProfile} from '../core/profile';
 import {SYSTEM_COMMANDS, toAction, type AndroidAction} from '../core/protocol';
 import {compactScreen, itemLabel, screenKey} from '../core/screen';
-import {
-  parseText,
-  parseTyped,
-  parseWords,
-  sentenceGrammar,
-} from '../core/telegram';
+import {parseTyped, parseWords} from '../core/telegram';
 import {normalize, phonetic, similarity} from '../core/text';
 import {ScreenView, type ViewItem} from '../core/view';
 import {bestLines} from '../search/web';
 
 import type {AgentOptions, AgentOutcome} from './agent';
-import {cycleManual, cycleRequests, ideaManual} from './manuals';
+import {cycleManual, cycleRequests} from './manuals';
+import {createTeller, phraseDone, phraseIdea, phraseQuestion} from './phrase';
 import {lookUp, sayFrom} from './research';
 import {runSequence} from './sequence';
 import {conversation} from './talk';
@@ -53,7 +50,6 @@ const WIDE_CHARS = 2600;
 const NOTE_CHARS = 600;
 const FACT_CHARS = 1500;
 const LINE_TOKENS = 60;
-const IDEA_TOKENS = 45;
 /** What was done, as far back as the model is reminded of. */
 const SHOWN_DONE = 6;
 /** Less sure than this between two alike, only the person knows. */
@@ -184,6 +180,7 @@ export const runCycle = async (
       ? [...before, message('assistant', word)]
       : [];
   const manual = cycleManual(web);
+  const tellStep = createTeller(mind, task, options.onSay);
 
   const view = new ScreenView();
   let screen = progress?.screen;
@@ -208,6 +205,8 @@ export const runCycle = async (
   let gaveUp = '';
   let answer = '';
   let finished = false;
+  /** It was a question after all, and is answered. */
+  let isQuestion = false;
 
   /** What was done, by the words of each item, to be done again next time. */
   const path: AndroidAction[] = [...(options.already ?? [])];
@@ -360,9 +359,14 @@ export const runCycle = async (
     parse: (raw: string) => string = parseWords,
   ): Promise<string> => {
     talk = [...talk, message('user', request)];
-    const written = parse(
+    const chose = String(talk.at(-2)?.content ?? '');
+    let written = parse(
       await mind.ask(talk, {who: chooser, limit: LINE_TOKENS}),
     );
+    if (isEcho(written, [chose]) && !order.includes(` ${normalize(chose)} `)) {
+      // Small models say the name of the command again: that is no answer.
+      written = '';
+    }
     talk = [...talk, message('assistant', written || '-')];
     return written;
   };
@@ -383,9 +387,21 @@ export const runCycle = async (
     stale = 0;
   };
 
+  /**
+   * With one model, what it answers in between goes on in the same
+   * conversation: a new one would cost reading all of this again.
+   */
+  const thread = (): Message[] | undefined => {
+    if (mind.two || size(talk) > roomChars * 0.6) {
+      return undefined;
+    }
+    talk = [...talk];
+    return talk;
+  };
+
   /** What this screen, or the page just read, says about the order. */
   const learnFrom = async (lines: string[]): Promise<boolean> => {
-    const found = await sayFrom(mind, task, lines);
+    const found = await sayFrom(mind, task, lines, thread());
     if (found) {
       jot(found);
       done.push(`Descobri: ${brief(found, 90)}`);
@@ -405,6 +421,11 @@ export const runCycle = async (
     clean = false;
     const reply = (await options.askPerson?.(question)) ?? null;
     onLog?.(`Perguntei: ${question} ${reply ?? '(sem resposta)'}`);
+    if (reply && isConfused(reply)) {
+      // It was the question that was bad, not the person's answer.
+      questions = MAX_QUESTIONS;
+      return null;
+    }
     if (reply) {
       added.push(`${reply} (quando perguntei: ${question})`);
       done.push(`Perguntei "${question}" e a pessoa disse "${reply}"`);
@@ -440,12 +461,14 @@ export const runCycle = async (
       confirm: options.confirm,
       signal,
       // The person hears and sees the words of the item, not its number.
-      onAction: action =>
-        options.onAction(
+      onAction: action => {
+        const step =
           item && 'alvo' in action && action.alvo
             ? ({...action, alvo: item.name} as AndroidAction)
-            : action,
-        ),
+            : action;
+        options.onAction(step);
+        tellStep(step);
+      },
     });
     options.onStep?.({modelMs: 0, actionMs: Date.now() - actedAt});
     if (signal.aborted) {
@@ -496,19 +519,9 @@ export const runCycle = async (
   /** The light model says the idea while the strong one looks at the screen. */
   const opening =
     options.onSay && !progress && !resume && mind.two
-      ? mind
-          .ask(
-            [message('system', ideaManual), message('user', clip(task, 300))],
-            {
-              who: 'fast',
-              quiet: true,
-              grammar: sentenceGrammar('Vou '),
-              limit: IDEA_TOKENS,
-            },
-          )
-          .then(written => {
-            const idea = parseText(written);
-            if (/^Vou /.test(idea) && !begun && !signal.aborted) {
+      ? phraseIdea(mind, task)
+          .then(idea => {
+            if (idea && !begun && !signal.aborted) {
               options.onSay!(idea);
             }
           })
@@ -553,6 +566,11 @@ export const runCycle = async (
       talk = [...talk, message('assistant', '-')];
       warning = 'Responda só com um número da tela ou uma das palavras.';
       continue;
+    }
+    if (choice.word === 'perguntar' && choice.rival && choice.sure < DOUBT) {
+      // A question has to be worth interrupting the person.
+      choice.word = choice.rival;
+      delete choice.rival;
     }
     talk = [...talk, message('assistant', choice.word)];
     let item = view.at(choice.word);
@@ -719,8 +737,8 @@ export const runCycle = async (
         case 'pesquisar': {
           clean = false;
           spend(place(), 'pesquisar', 1);
-          const query = await words(cycleRequests.search);
-          if (signal.aborted || !query) {
+          const query = (await words(cycleRequests.search)) || task;
+          if (signal.aborted) {
             break;
           }
           if (web) {
@@ -732,7 +750,21 @@ export const runCycle = async (
             web,
             onLog,
             tools: options.searchTools,
+            thread: thread(),
           });
+          if (signal.aborted) {
+            break;
+          }
+          if (!used && named.length === 0) {
+            // Nothing was touched yet: maybe this was all that was wanted.
+            const need = await which(cycleRequests.needsPhone, ['sim', 'nao']);
+            if (need === 'nao') {
+              isQuestion = true;
+              answer = finding.text;
+              finished = true;
+              break;
+            }
+          }
           result = finding.text;
           if (finding.found) {
             used = true;
@@ -742,11 +774,18 @@ export const runCycle = async (
           break;
         }
         case 'perguntar': {
-          const question = (await words(cycleRequests.question)).replace(
-            /\?*$/,
-            '?',
-          );
-          if (signal.aborted || question === '?') {
+          const missing = await words(cycleRequests.question);
+          if (signal.aborted) {
+            break;
+          }
+          if (!missing) {
+            // It cannot say what it wants to know: then it is no question.
+            questions = MAX_QUESTIONS;
+            warning = 'Não precisa perguntar. Escolha você.';
+            break;
+          }
+          const question = await phraseQuestion(mind, task, missing);
+          if (signal.aborted) {
             break;
           }
           const reply = await askPerson(question);
@@ -787,11 +826,16 @@ export const runCycle = async (
             }
           }
           if (wantsAnswer) {
-            const found = await sayFrom(mind, task, [
-              ...(notes?.draft ?? []),
-              ...(page ? bestLines(task, [page], FACT_CHARS) : []),
-              ...screenLines(),
-            ]);
+            const found = await sayFrom(
+              mind,
+              task,
+              [
+                ...(notes?.draft ?? []),
+                ...(page ? bestLines(task, [page], FACT_CHARS) : []),
+                ...screenLines(),
+              ],
+              thread(),
+            );
             if (signal.aborted) {
               break;
             }
@@ -839,6 +883,9 @@ export const runCycle = async (
     );
   }
   notes?.saveJob(null);
+  if (isQuestion) {
+    return {...finish(answer), action: undefined};
+  }
   const habit =
     clean && used && !unsure && (!wantsAnswer || answer)
       ? makeHabit(task, path, wantsAnswer)
@@ -855,6 +902,8 @@ export const runCycle = async (
       ? 'Não mexi em nada no celular. Pode pedir de outro jeito?'
       : unsure
         ? 'Acho que terminei, mas não tenho certeza de que ficou como você pediu. Dê uma olhada.'
-        : 'Pronto.',
+        : mind.two
+          ? await phraseDone(mind, task, done)
+          : 'Pronto.',
   );
 };

@@ -6,6 +6,7 @@ import {bestLines} from '../search/web';
 
 import type {AgentOptions, AgentOutcome} from './agent';
 import {runCycle} from './cycle';
+import {createTeller} from './phrase';
 import {sayFrom} from './research';
 import {runSequence} from './sequence';
 import type {Mind} from './turn';
@@ -25,12 +26,16 @@ export const replay = async (
   const {signal, task, habits} = options;
   options.onLog?.('Já sei o caminho: repeti o que funcionou da outra vez.');
   options.onTurn?.(1);
+  const tellStep = createTeller(mind, task, options.onSay);
   const startedAt = Date.now();
   const report = await runSequence(steps, {
     act: options.act ?? runAndroidAction,
     confirm: options.confirm,
     signal,
-    onAction: options.onAction,
+    onAction: action => {
+      options.onAction(action);
+      tellStep(action);
+    },
   });
   options.onStep?.({modelMs: 0, actionMs: Date.now() - startedAt});
   if (signal.aborted) {

@@ -201,19 +201,55 @@ describe('runCycle', () => {
       ['1', 'pronto'],
       {'tocar Loja': shop},
       {task: 'abre a Loja'},
-      ['Vou abrir a Loja para você.'],
+      [
+        'Vou abrir a Loja para você.',
+        'Estou tocando na Loja agora.',
+        'Pronto, a Loja está aberta.',
+      ],
+    );
+    const {answer} = await run();
+    // The strong one wrote only a number and a word.
+    expect(sent).toHaveLength(2);
+    expect(voice).toHaveLength(3);
+    expect(spoken).toEqual([
+      'Vou abrir a Loja para você.',
+      'Estou tocando na Loja agora.',
+    ]);
+    expect(answer).toBe('Pronto, a Loja está aberta.');
+  });
+
+  it('does not speak what the light one made up', async () => {
+    const {run, spoken} = setup(
+      ['1', 'pronto'],
+      {'tocar Loja': shop},
+      {task: 'abre a Loja'},
+      ['Vou comprar passagens baratas.', 'Estou feliz hoje.', 'Pronto, 90%.'],
+    );
+    await expect(run()).resolves.toMatchObject({answer: 'Pronto.'});
+    expect(spoken).toEqual(['Tocando em Loja.']);
+  });
+
+  it('asks with context, from a few words of the strong one', async () => {
+    const askPerson = jest.fn(async () => 'Não entendi.');
+    const {run, sent} = setup(
+      ['perguntar', 'qual tipo de arroz', '1', 'pronto', 'nao'],
+      {'tocar Loja': shop},
+      {askPerson},
+      ['Vou procurar arroz.', 'Que tipo de arroz eu procuro na Loja?', 'x'],
     );
     await run();
-    expect(sent).toHaveLength(2);
-    expect(voice).toHaveLength(1);
-    expect(voice[0]!.grammar).toContain('"Vou "');
-    expect(spoken).toEqual(['Vou abrir a Loja para você.']);
+    expect(askPerson).toHaveBeenCalledWith(
+      'Que tipo de arroz eu procuro na Loja?',
+    );
+    // Not understanding the question is no answer to it.
+    expect(JSON.stringify(sent[2]!.messages)).not.toContain('Não entendi');
+    expect(sent[2]!.grammar).not.toContain('perguntar');
   });
 
   it('says something at once even with only one model', async () => {
     const {run, spoken} = setup(['1', 'pronto'], {'tocar Loja': shop});
     await run();
-    expect(spoken).toEqual(['Deixa comigo.']);
+    expect(spoken).toEqual(['Deixa comigo.', 'Tocando em Loja.']);
   });
 
   it('answers from what was found, and learns the way', async () => {
@@ -275,7 +311,10 @@ describe('runCycle', () => {
     });
     expect(later.asked(0)).toContain('procura arroz na Loja');
     expect(later.asked(0)).toContain('Depois ela disse: "agora vai"');
-    expect(later.spoken).toEqual(['Continuando de onde parei.']);
+    expect(later.spoken).toEqual([
+      'Continuando de onde parei.',
+      'Tocando em Loja.',
+    ]);
   });
 
   it('asks which one when two answer to the same name', async () => {

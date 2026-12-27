@@ -91,6 +91,8 @@ export interface Mind {
     words: readonly T[],
     who?: Who,
   ) => Promise<Choice<T> | null>;
+  /** Resolves when the light model has nothing left to write. */
+  idle: () => Promise<void>;
   /** Speaks what is left of an answer. */
   say: (answer: string) => void;
 }
@@ -221,6 +223,9 @@ export const createMind = (options: TurnOptions): Mind => {
   return {
     two: options.strong !== undefined,
     say,
+    idle: async () => {
+      await queue.fast;
+    },
     ask: async (messages, extra = {}) => {
       const {who = 'fast', aloud, opening = ''} = extra;
       const {written, label} = await run(

@@ -226,6 +226,35 @@ export const bestLines = (
 export const bestLine = (question: string, texts: readonly string[]): string =>
   rank(question, texts).find(({line}) => /\d/.test(line))?.line ?? '';
 
+const ASKING =
+  /^(?:quant|qual|quais|como|onde|quando|quem|porque|sobre|uma|que|mais)/;
+
+/**
+ * The line that answers almost by itself, when a small model says that there
+ * is none: it has a number and most of what was asked about.
+ */
+export const likelyLine = (
+  question: string,
+  texts: readonly string[],
+): string => {
+  const wanted = stems(question).filter(
+    stem => stem.length > 3 && !ASKING.test(stem),
+  );
+  const [best] = rank(question, texts)
+    .filter(({line}) => /\d/.test(line))
+    .map(({line}) => {
+      const plain = ` ${normalize(line)}`;
+      return {
+        line,
+        hits: wanted.filter(stem => plain.includes(` ${stem}`)).length,
+      };
+    })
+    .sort((a, b) => b.hits - a.hits);
+  return best && best.hits >= 2 && best.hits * 5 >= wanted.length * 3
+    ? best.line
+    : '';
+};
+
 const numbers = (text: string): string[] =>
   (text.match(/\d+(?:[.,]\d+)*/g) ?? []).map(n => n.replace(/[.,]/g, ''));
 

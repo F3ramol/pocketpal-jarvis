@@ -2,6 +2,13 @@
 
 Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo com modelos que você baixa e escolhe no PocketPal. Este repositório é um pacote aplicado sobre o [PocketPal oficial](https://github.com/a-ghorbani/pocketpal-ai).
 
+## v8.1: o pequeno escreve as frases
+
+- **Divisão clara:** o poderoso responde com um número ou poucas palavras ("qual das duas Anas"). O rápido transforma isso na frase falada: perguntas, o que vai fazer, cada passo e o final. O código confere: frase que não fala do pedido não é dita. Com um modelo só, os passos são ditos pelo código para não parar o trabalho.
+- **Pergunta com contexto:** toda pergunta diz do que se trata. Se o modelo não sabe dizer o que falta, ele não pergunta.
+- **Perguntas comuns não viram toque na tela:** antes de escolher, o modelo vê exemplos parecidos com o pedido; na dúvida, decide se a tela é mesmo necessária.
+- **Menos releitura com um modelo só:** a busca e a resposta continuam na mesma conversa.
+
 ## Novidades da v8: o ciclo
 
 Não há mais lista de etapas. Ele repete quatro coisas até terminar: **olha** a tela, **escolhe** um número, **toca** e **compara** o que mudou.
@@ -72,7 +79,7 @@ O Jarvis não lê mais os contatos, não liga e não tem tarefa pronta de mensag
 ## Compilar sem PC
 
 1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
-2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v8`.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v8.1`.
 3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
 
 O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.

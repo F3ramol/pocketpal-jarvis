@@ -1,8 +1,8 @@
 # Estado do projeto
 
-## v8: o ciclo
+## v8 e v8.1: o ciclo
 
-Verificado por testes automáticos, com tela, microfone e modelos simulados: o ciclo, a numeração da tela, a narração, o fim da fala e a segunda escuta. O Kotlin compila com classes de imitação. Ainda não verificado num celular: o ganho no reconhecimento de voz, os dois modelos carregados juntos, o toque repetido quando o app ignora o primeiro, o toque longo e o passar para o lado.
+Verificado por testes automáticos, com tela, microfone e modelos simulados: o ciclo, a numeração da tela, a narração, o fim da fala e a segunda escuta. O Kotlin compila com classes de imitação. Ainda não verificado num celular: o ganho no reconhecimento de voz, os dois modelos carregados juntos, as frases escritas pelo modelo pequeno, o toque repetido quando o app ignora o primeiro, o toque longo e o passar para o lado.
 
 ## v3: tarefas prontas, voz e memória
 

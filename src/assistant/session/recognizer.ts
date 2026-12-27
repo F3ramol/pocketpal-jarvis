@@ -16,10 +16,10 @@ import {jarvisSettings} from '../settings/jarvisSettings';
 
 const FULL_CONTEXT = 1500; // 30 s
 /** Whisper was trained on whole windows: much smaller ones cost accuracy. */
-const MIN_CONTEXT = 768;
-const MARGIN = 256;
+const MIN_CONTEXT = 640;
+const MARGIN = 192;
 /** Alternatives kept while decoding; 1 takes the first word that comes. */
-const BEAM = 5;
+const BEAM = 2;
 
 /** What was heard last, before any correction; the log shows it. */
 export const lastHeard = {raw: '', tier: ''};
