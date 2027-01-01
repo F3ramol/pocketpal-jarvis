@@ -198,7 +198,7 @@ export const VoicePanel = observer(() => {
       </Block>
       <Toggle
         title="Falar enquanto trabalha"
-        hint="Conta o que vai fazer e cada passo na tela, sem parar para falar."
+        hint="Fala o que o modelo diz enquanto trabalha, sem parar o trabalho. Desligado, só a resposta final é falada."
         value={jarvisSettings.narrates}
         onChange={jarvisSettings.setNarrates}
       />

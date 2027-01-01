@@ -4,11 +4,9 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.PI
@@ -16,10 +14,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The animated circle used by both the bubble and the island. */
+/** The animated circle used by both the bubble and the island: black, with a thin ring. */
 class OrbView(context: Context) : View(context) {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(8, 8, 8) }
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -31,7 +30,6 @@ class OrbView(context: Context) : View(context) {
     private var phase = 0f
     private var level = 0f
     private var targetLevel = 0f
-    private var shaderFor: AssistantState? = null
 
     private val clock = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 1400
@@ -67,10 +65,6 @@ class OrbView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        shaderFor = null
-    }
-
     /** Still states cost no frames: the idle bubble is on screen all day. */
     private fun syncClock() {
         val still = state == AssistantState.IDLE || state == AssistantState.DONE || state == AssistantState.ERROR
@@ -81,16 +75,12 @@ class OrbView(context: Context) : View(context) {
         val cx = width / 2f
         val cy = height / 2f
         val radius = min(cx, cy) * 0.76f
-        if (shaderFor != state) {
-            shaderFor = state
-            fill.shader = LinearGradient(
-                cx - radius, cy - radius, cx + radius, cy + radius,
-                state.color, state.accent, Shader.TileMode.CLAMP
-            )
-        }
         drawHalo(canvas, cx, cy, radius)
         canvas.drawCircle(cx, cy, radius, fill)
-        line.strokeWidth = radius * 0.15f
+        ring.color = state.color
+        ring.strokeWidth = max(1.5f, radius * 0.06f)
+        canvas.drawCircle(cx, cy, radius - ring.strokeWidth / 2, ring)
+        line.strokeWidth = radius * 0.11f
         when (state) {
             AssistantState.PREPARING, AssistantState.PROCESSING, AssistantState.THINKING ->
                 drawSpinner(canvas, cx, cy, radius * 0.5f)
@@ -109,7 +99,7 @@ class OrbView(context: Context) : View(context) {
             else -> 0.4f + 0.4f * wave(phase)
         }
         halo.color = state.accent
-        halo.alpha = 70
+        halo.alpha = 34
         canvas.drawCircle(cx, cy, radius + room * spread, halo)
     }
 

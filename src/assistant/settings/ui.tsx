@@ -5,18 +5,64 @@ import {
   Button,
   Card,
   Icon,
+  MD3DarkTheme,
   RadioButton,
   Switch,
   Text,
+  ThemeProvider,
   TouchableRipple,
 } from 'react-native-paper';
 
-import {useTheme} from '../../hooks';
-
 /** Everything on the Jarvis cards is built from these few pieces. */
 
+/** Black and white only, whatever the rest of the app uses. */
+export const mono = {
+  card: '#0A0A0A',
+  line: '#262626',
+  text: '#FFFFFF',
+  soft: '#8C8C8C',
+  bad: '#FF6B6B',
+};
+
+/** Buttons, switches, fields and lists inside the cards follow this. */
+const monoTheme = {
+  ...MD3DarkTheme,
+  roundness: 5,
+  colors: {
+    ...MD3DarkTheme.colors,
+    primary: mono.text,
+    onPrimary: '#000000',
+    primaryContainer: '#1A1A1A',
+    onPrimaryContainer: mono.text,
+    secondary: mono.soft,
+    surface: mono.card,
+    surfaceVariant: '#141414',
+    background: mono.card,
+    onSurface: mono.text,
+    onSurfaceVariant: mono.soft,
+    onBackground: mono.text,
+    outline: '#3A3A3A',
+    outlineVariant: mono.line,
+    error: mono.bad,
+    elevation: {
+      ...MD3DarkTheme.colors.elevation,
+      level0: 'transparent',
+      level1: mono.card,
+      level2: mono.card,
+      level3: mono.card,
+    },
+  },
+};
+
 export const styles = StyleSheet.create({
-  card: {marginVertical: 8, borderRadius: 12},
+  card: {
+    marginVertical: 6,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: mono.line,
+    backgroundColor: mono.card,
+  },
+  hint: {color: mono.soft},
   body: {gap: 18},
   block: {gap: 6},
   row: {flexDirection: 'row', alignItems: 'center', gap: 12},
@@ -26,14 +72,11 @@ export const styles = StyleSheet.create({
 });
 
 /** A pale line under a title or a control. */
-export const Hint = ({children}: {children: ReactNode}) => {
-  const theme = useTheme();
-  return (
-    <Text variant="bodySmall" style={{color: theme.colors.onSurfaceVariant}}>
-      {children}
-    </Text>
-  );
-};
+export const Hint = ({children}: {children: ReactNode}) => (
+  <Text variant="bodySmall" style={styles.hint}>
+    {children}
+  </Text>
+);
 
 const Up = ({size}: {size: number}) => <Icon size={size} source="chevron-up" />;
 const Down = ({size}: {size: number}) => (
@@ -55,7 +98,6 @@ export const Panel = ({
   collapsible = false,
   children,
 }: PanelProps) => {
-  const theme = useTheme();
   const [open, setOpen] = useState(!collapsible);
   const heading = (
     <Card.Title
@@ -68,26 +110,26 @@ export const Panel = ({
     />
   );
   return (
-    <Card
-      elevation={0}
-      style={[styles.card, {backgroundColor: theme.colors.background}]}>
-      {collapsible ? (
-        <TouchableRipple
-          accessibilityRole="button"
-          accessibilityLabel={`${title}. ${summary ?? ''}`}
-          accessibilityState={{expanded: open}}
-          onPress={() => setOpen(!open)}>
-          {heading}
-        </TouchableRipple>
-      ) : (
-        heading
-      )}
-      {open ? (
-        <Card.Content>
-          <View style={styles.body}>{children}</View>
-        </Card.Content>
-      ) : null}
-    </Card>
+    <ThemeProvider theme={monoTheme}>
+      <Card mode="contained" style={styles.card}>
+        {collapsible ? (
+          <TouchableRipple
+            accessibilityRole="button"
+            accessibilityLabel={`${title}. ${summary ?? ''}`}
+            accessibilityState={{expanded: open}}
+            onPress={() => setOpen(!open)}>
+            {heading}
+          </TouchableRipple>
+        ) : (
+          heading
+        )}
+        {open ? (
+          <Card.Content>
+            <View style={styles.body}>{children}</View>
+          </Card.Content>
+        ) : null}
+      </Card>
+    </ThemeProvider>
   );
 };
 
@@ -200,7 +242,6 @@ export const More = ({
  * other end of the page.
  */
 export const useTask = (after?: () => Promise<unknown>) => {
-  const theme = useTheme();
   const [result, setResult] = useState<{text: string; bad: boolean} | null>(
     null,
   );
@@ -223,7 +264,7 @@ export const useTask = (after?: () => Promise<unknown>) => {
   const message = result ? (
     <Text
       accessibilityLiveRegion="polite"
-      style={{color: result.bad ? theme.colors.error : theme.colors.primary}}>
+      style={{color: result.bad ? mono.bad : mono.text}}>
       {result.text}
     </Text>
   ) : null;

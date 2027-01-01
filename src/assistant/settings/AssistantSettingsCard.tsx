@@ -1,5 +1,5 @@
 import React from 'react';
-import {View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 
 import {Text} from 'react-native-paper';
 
@@ -16,7 +16,7 @@ export const AssistantSettingsCard = () => (
     <VoicePanel />
     <MemoryPanel />
     <MorePanel />
-    <View style={{marginTop: 20, marginBottom: 4, paddingHorizontal: 4}}>
+    <View style={styles.after}>
       <Text variant="titleMedium">PocketPal</Text>
       <Hint>
         Daqui para baixo é o app de chat. As opções de modelo e de memória
@@ -25,3 +25,7 @@ export const AssistantSettingsCard = () => (
     </View>
   </>
 );
+
+const styles = StyleSheet.create({
+  after: {marginTop: 20, marginBottom: 4, paddingHorizontal: 4},
+});

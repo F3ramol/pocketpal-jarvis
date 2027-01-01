@@ -2,28 +2,21 @@ import {toJS} from 'mobx';
 
 import {asrStore, modelStore, voiceModeStore} from '../../store';
 import {isMicGranted} from '../../utils/asrMicPermission';
-import {
-  getApps,
-  runAndroidAction,
-  type ActionReport,
-} from '../core/AndroidActions';
-import {cleanOrder, parseFastCommand, parseNextStep} from '../core/commands';
-import {findHabit, forget, learn, parseHabits} from '../core/habits';
+import {parseFastCommand} from '../core/commands';
+import {forget, learn, parseHabits} from '../core/habits';
 import {Notebook} from '../core/notebook';
-import {factsOf} from '../core/profile';
-import type {AndroidAction} from '../core/protocol';
 import {parseYesNo} from '../core/sensitive';
 import {AssistantBridge, type IslandState} from '../native/AssistantBridge';
-import {matchRecipe, recipeAction, type RecipeCall} from '../recipes/recipes';
-import {runRecipe, type RecipeOutcome} from '../recipes/runRecipe';
-import {splitTasks} from '../recipes/tasks';
+import {runRecipe} from '../recipes/runRecipe';
 import {jarvisRuntime} from '../runtime';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
-import {runJarvisAgent, type HabitBook} from './agent';
 import {loadExchanges, saveExchange, startNewChat, trimExchanges} from './chat';
+import {describeCost} from './cost';
+import {runLoop, type Exchange, type HabitBook} from './loop';
 import {listen, type Listening} from './microphone';
 import {
+  chatSettings,
   ensureModel,
   ensureRecognizer,
   JarvisError,
@@ -31,16 +24,7 @@ import {
   releaseIfUnwanted,
 } from './models';
 import {lastHeard, transcribe} from './recognizer';
-import {describeCost} from './cost';
-import {
-  closeStrong,
-  forgetStrongFailure,
-  hasStrong,
-  openStrong,
-} from './strong';
-import type {Exchange} from './talk';
 import type {StepCost} from './turn';
-import {Narrator} from './narrator';
 import {openSpeaker, type Speaker} from './voice';
 
 const FIRST_WAIT_MS = 8000;
@@ -52,52 +36,7 @@ const DRAFT_MS = 30 * 60_000;
 /** A model already in memory is ready well before this. */
 const LOADED_MS = 400;
 const SLOW_THOUGHT_S = 4;
-/** Then it also says that it is still at it, once. */
-const VERY_SLOW_S = 9;
-const MAX_LOG = 160;
-/** After this long an unanswered question is forgotten. */
-const PENDING_MS = 2 * 60_000;
-
-const describeAction = (action: AndroidAction): string => {
-  switch (action.acao) {
-    case 'abrir_app':
-      return `Abrindo ${action.app}`;
-    case 'abrir_site':
-      return 'Abrindo site';
-    case 'tocar':
-      return /^\d+$/.test(action.alvo)
-        ? 'Tocando na tela'
-        : `Tocando em ${action.alvo}`;
-    case 'digitar':
-      return `Digitando: ${action.texto}`;
-    case 'segurar':
-      return `Segurando ${action.alvo}`;
-    case 'passar':
-      return 'Passando para o lado';
-    case 'enter':
-      return 'Confirmando';
-    case 'rolar':
-      return 'Rolando a tela';
-    case 'voltar':
-      return 'Voltando';
-    case 'inicio':
-      return 'Indo para o início';
-    case 'ler_tela':
-      return 'Lendo a tela';
-    case 'ler_pagina':
-      return 'Lendo a página';
-    case 'sistema':
-      return 'Ajustando o celular';
-  }
-};
-
-const strongState = (): string => {
-  const {strongModelId, strongProblem} = jarvisSettings;
-  const model = modelStore.availableModels.find(({id}) => id === strongModelId);
-  return model
-    ? strongProblem || model.name
-    : 'nenhum escolhido (Pensar e lembrar › Modelo poderoso)';
-};
+const MAX_LOG = 200;
 
 /** Mark a promise as observed; whoever needs it awaits it later. */
 const inBackground = <T>(promise: Promise<T>): Promise<T> => {
@@ -125,10 +64,10 @@ export class JarvisSession {
   private answerConfirm: ((yes: boolean) => void) | null = null;
   /** Set when the bubble cut the answer short; the loop then listens again. */
   private interrupted = false;
-  /** An order is being done on the screen, and can be corrected halfway. */
+  /** An order is being worked on, and can be corrected halfway. */
   private onScreen = false;
-  /** Speaks beside the work; every other voice waits for it. */
-  private readonly narrator = new Narrator();
+  /** What is being said, in order; the next sentence waits for this one. */
+  private voiceChain: Promise<void> = Promise.resolve();
   /** Ends the running reply without ending the session. */
   private stopTurn: (() => void) | null = null;
   private onSpeechCancelled: (() => void) | null = null;
@@ -137,8 +76,6 @@ export class JarvisSession {
   private readonly notes = new Notebook(
     () => jarvisSettings.keptNotes,
     page => jarvisSettings.setKeptNotes(page),
-    () => jarvisSettings.unfinishedJob,
-    job => jarvisSettings.setUnfinishedJob(job),
     () => jarvisSettings.profile,
     profile => jarvisSettings.setProfile(profile),
   );
@@ -151,13 +88,6 @@ export class JarvisSession {
     forget: habit =>
       jarvisSettings.setHabits(JSON.stringify(forget(this.habits.all, habit))),
   };
-  /** A recipe that waits for one field, and the tasks left after it. */
-  private pending: {
-    call: RecipeCall;
-    field: string;
-    tries: number;
-    rest: string[];
-  } | null = null;
   private hearingMs = 0;
   /** Time spent waiting for the person's yes or no. */
   private confirmMs = 0;
@@ -194,9 +124,9 @@ export class JarvisSession {
           return;
         }
         // Stops where it is and listens: "não, o outro botão".
-        this.narrator.stop();
         this.interrupted = true;
         this.stopTurn?.();
+        this.silence();
         return;
       case 'idle':
         return;
@@ -219,7 +149,6 @@ export class JarvisSession {
 
   private silence(): void {
     this.speaker?.cancel().catch(() => {});
-    this.narrator.stop();
     this.onSpeechCancelled?.();
   }
 
@@ -252,14 +181,8 @@ export class JarvisSession {
       taps.remove();
       buttons.remove();
       this.phase = 'idle';
-      await this.narrator.quiet();
+      await this.voiceChain;
       jarvisRuntime.sessionActive = false;
-      if (jarvisRuntime.keepLoaded) {
-        // Loading it again at every tap would be the longest wait of all.
-        forgetStrongFailure();
-      } else {
-        await closeStrong();
-      }
       await releaseIfUnwanted();
     }
   }
@@ -282,9 +205,6 @@ export class JarvisSession {
   }
 
   private async converse(): Promise<void> {
-    if (Date.now() - this.lastTurnAt > PENDING_MS) {
-      this.pending = null;
-    }
     if (Date.now() - this.lastTurnAt > DRAFT_MS) {
       this.notes.clearDraft();
     }
@@ -300,7 +220,7 @@ export class JarvisSession {
       const pcm = this.hear(waitMs, 'listening', 'Pode falar');
       const recognizer = inBackground(ensureRecognizer());
       const model = inBackground(
-        remembered.then(() => ensureModel(this.history)),
+        remembered.then(() => ensureModel(this.history, this.notes)),
       );
       const voice = inBackground(loadVoiceReady());
       const utterance = await pcm;
@@ -344,7 +264,7 @@ export class JarvisSession {
     detail = '',
   ): Promise<Uint8Array | null> {
     // It must not hear itself.
-    await this.narrator.quiet();
+    await this.voiceChain;
     const isConfirm = state === 'confirm';
     this.phase = isConfirm ? 'confirming' : 'listening';
     // What is said before the microphone opens is lost, so it is not told to
@@ -370,196 +290,74 @@ export class JarvisSession {
     model: Promise<void>,
     voice: VoiceLoad,
   ): Promise<string | null> {
-    const apps = await getApps().catch(() => []);
-    const command = parseFastCommand(heard, apps);
+    // Only the words that stop or restart the conversation are the code's:
+    // everything else, the model understands.
+    const command = parseFastCommand(heard, []);
     if (command?.kind === 'stop') {
-      this.pending = null;
-      this.notes.saveJob(null);
       return null;
     }
     if (command?.kind === 'forget') {
-      this.pending = null;
       this.history = [];
       this.notes.clearDraft();
-      this.notes.saveJob(null);
       await startNewChat();
       await this.say('Pronto, conversa nova.', voice);
       return '';
     }
-
-    const waiting = this.pending;
-    this.pending = null;
-    let answer: string | null = null;
-    let tasks: string[];
-    if (waiting) {
-      tasks = waiting.rest;
-      const call = {
-        recipe: waiting.call.recipe,
-        values: {...waiting.call.values, [waiting.field]: cleanOrder(heard)},
-      };
-      answer = await this.doRecipe(
-        heard,
-        call,
-        model,
-        voice,
-        tasks,
-        waiting.tries + 1,
-      );
-      if (answer === null || this.pending) {
-        return answer;
-      }
-    } else {
-      tasks = splitTasks(cleanOrder(heard), part => {
-        const known = parseFastCommand(part, apps);
-        return (
-          (known !== null && known.kind !== 'stop') ||
-          matchRecipe(cleanOrder(part)) !== null
-        );
-      });
-    }
-    // The list lives here, not in the model: it only ever sees one task.
-    for (let i = 0; i < tasks.length; i++) {
-      const rest = tasks.slice(i + 1);
-      const task = waiting || tasks.length > 1 ? tasks[i]! : heard;
-      answer = await this.doTask(task, model, voice, rest);
-      if (answer === null || this.pending || this.interrupted) {
-        return answer;
-      }
-    }
-    return answer;
+    return this.think(heard, model, voice);
   }
 
-  private async doTask(
-    heard: string,
-    model: Promise<void>,
-    voice: VoiceLoad,
-    rest: string[],
-  ): Promise<string | null> {
-    if (findHabit(heard, this.habits.all)) {
-      // The whole way is known, its first step included.
-      return this.think(heard, model, voice, rest);
-    }
-    const apps = await getApps().catch(() => []);
-    let command = parseFastCommand(heard, apps);
-    if (!command) {
-      const call = matchRecipe(cleanOrder(heard));
-      if (call) {
-        return this.doRecipe(heard, call, model, voice, rest);
-      }
-    }
-    const action =
-      command?.kind === 'act' ? `fazer ${cleanOrder(heard)}` : undefined;
-    if (command?.kind === 'keep') {
-      this.notes.keep(command.text);
-      command = {kind: 'say', text: 'Anotado.'};
-    } else if (command?.kind === 'notes') {
-      const kept = [...factsOf(this.notes.profile), ...this.notes.kept];
-      command = {
-        kind: 'say',
-        text: kept.length
-          ? `Tenho anotado: ${kept.join('. ')}.`
-          : 'Não tenho nada anotado.',
-      };
-    }
-    if (command?.kind === 'say') {
-      await this.say(command.text, voice);
-      return this.remember(heard, command.text);
-    }
-
-    let progress: ActionReport | undefined;
-    const already: AndroidAction[] = [];
-    while (command?.kind === 'act') {
-      const last = !command.rest;
-      this.island('acting', command.done.replace(/\.$/, ''), heard);
-      const report = await runAndroidAction(
-        command.action,
-        question => this.confirm(question, voice),
-        !last,
-      );
-      if (this.abort.signal.aborted) {
-        return null;
-      }
-      if (report.ok && last) {
-        this.island('done', command.done);
-        await this.say(command.done, voice);
-        return this.remember(heard, command.done, action);
-      }
-      already.push(command.action);
-      progress = {
-        ...report,
-        message: [progress?.message, report.message].filter(Boolean).join(' '),
-      };
-      // What failed or is not clear is a harder task: the model takes it from
-      // here, already knowing what happened.
-      command = report.ok ? parseNextStep(command.rest!, apps) : null;
-    }
-    return this.think(heard, model, voice, rest, progress, already);
-  }
-
-  /** A question the recipe needs answered becomes `pending`. */
-  private async perform(
-    call: RecipeCall,
-    voice: VoiceLoad,
-    rest: string[],
-    tries = 0,
-  ): Promise<RecipeOutcome> {
-    const outcome = await runRecipe(
-      call,
-      question => this.confirm(question, voice),
-      this.abort.signal,
-      title => {
-        this.island('acting', title, call.recipe.descricao);
-        this.tell(`${title}.`);
-      },
-    );
-    if (outcome.kind !== 'ask') {
-      return outcome;
-    }
-    if (tries >= 3) {
-      return {kind: 'stopped', text: 'Não consegui entender. Deixei para lá.'};
-    }
-    this.pending = {
-      call,
-      field: outcome.field,
-      tries,
-      rest,
+  /** A sentence after the one being said; never waited for by the work. */
+  private segment(voice: VoiceLoad) {
+    const before = this.voiceChain;
+    let speech: ReturnType<JarvisSession['openSpeech']> | null = null;
+    const waiting: string[] = [];
+    let ended = false;
+    let finished: () => void = () => {};
+    this.voiceChain = new Promise<void>(resolve => {
+      finished = resolve;
+    });
+    const close = () => {
+      speech!
+        .finish()
+        .catch(() => {})
+        .finally(finished);
     };
-    return outcome;
+    before.then(() => {
+      if (this.abort.signal.aborted || this.interrupted) {
+        finished();
+        return;
+      }
+      speech = this.openSpeech(voice);
+      waiting.splice(0).forEach(part => speech!.say(part));
+      if (ended) {
+        close();
+      }
+    });
+    return {
+      say: (delta: string) => {
+        if (speech) {
+          speech.say(delta);
+        } else {
+          waiting.push(delta);
+        }
+      },
+      end: () => {
+        if (ended) {
+          return;
+        }
+        ended = true;
+        if (speech) {
+          close();
+        }
+      },
+    };
   }
 
-  private async doRecipe(
-    heard: string,
-    call: RecipeCall,
-    model: Promise<void>,
-    voice: VoiceLoad,
-    rest: string[],
-    tries = 0,
-  ): Promise<string | null> {
-    this.island('acting', 'Preparando', heard);
-    this.narrator.use(voice);
-    const outcome = await this.perform(call, voice, rest, tries);
-    if (this.abort.signal.aborted) {
-      return null;
-    }
-    if (outcome.kind === 'failed') {
-      return this.think(heard, model, voice, rest, outcome.report);
-    }
-    if (outcome.text) {
-      await this.say(outcome.text, voice);
-    } else {
-      this.island('done', 'Pronto');
-    }
-    return this.remember(heard, outcome.text || 'Feito.', recipeAction(call));
-  }
-
-  /** What only the model can work out. */
+  /** What only the model can work out: nearly everything. */
   private async think(
     heard: string,
     model: Promise<void>,
     voice: VoiceLoad,
-    rest: string[],
-    progress?: ActionReport,
-    already: AndroidAction[] = [],
   ): Promise<string | null> {
     // Loading and thinking look the same from outside, but are not.
     const ready = await Promise.race([
@@ -574,52 +372,50 @@ export class JarvisSession {
     if (this.abort.signal.aborted) {
       return null;
     }
+    const settings = await chatSettings();
     const lease = await modelStore.acquireGeneration();
     if (!lease) {
       throw new JarvisError('O modelo não está carregado.');
     }
-    this.narrator.use(voice);
-    const speech = this.openSpeech(voice);
     const onAbort = () => lease.abort();
     this.abort.signal.addEventListener('abort', onAbort);
     this.stopTurn = onAbort;
+    this.onScreen = true;
     const steps: StepCost[] = [];
     let stage = heard;
     this.confirmMs = 0;
     const log: string[] = [
-      hasStrong()
-        ? 'Modelos: o poderoso escolhe, o rápido fala.'
-        : 'Modelos: só o rápido. Ele escolhe e fala.',
+      `Modelo: ${modelStore.activeModel?.name ?? '?'}${
+        settings.enable_thinking ? ', pensando antes de agir' : ''
+      }`,
       `Ouvi (${lastHeard.tier}): ${lastHeard.raw}`,
       ...(lastHeard.raw === heard ? [] : [`Pedido: ${heard}`]),
     ];
+    /** What the model is saying now; a new turn starts a new one. */
+    const out = {segment: null as ReturnType<JarvisSession['segment']> | null};
     // A long thought must not look like a frozen one.
     let thinkingSince: number | null = Date.now();
-    let saidSlow = false;
     const clock = setInterval(() => {
       const waited = Math.round((Date.now() - (thinkingSince ?? 0)) / 1000);
       if (thinkingSince !== null && waited >= SLOW_THOUGHT_S) {
         this.island('thinking', `Pensando há ${waited} s`, stage);
-        if (waited >= VERY_SLOW_S && this.onScreen && !saidSlow) {
-          saidSlow = true;
-          this.tell('Ainda estou olhando a tela.');
-        }
       }
     }, 1000);
     try {
-      const {answer, action} = await runJarvisAgent({
+      const {answer, action} = await runLoop({
         engine: lease.engine,
         signal: lease.signal,
-        task: heard,
-        progress,
-        already,
-        strong: hasStrong() ? openStrong : undefined,
-        habits: this.habits,
+        order: heard,
         history: this.history,
+        settings,
+        stop: toJS(modelStore.activeModel?.stopWords),
         contextTokens:
           modelStore.activeContextSettings?.n_ctx ??
           modelStore.contextInitParams.n_ctx,
-        stop: toJS(modelStore.activeModel?.stopWords),
+        web: !jarvisSettings.offline,
+        notes: this.notes,
+        habits: this.habits,
+        speakWhileWorking: jarvisSettings.narrates,
         confirm: question => this.confirm(question, voice, heard),
         askPerson: async question => {
           thinkingSince = null;
@@ -627,46 +423,52 @@ export class JarvisSession {
           this.island('thinking', 'Pensando', stage);
           return reply;
         },
-        onAnswer: delta => {
+        onText: delta => {
+          if (!delta) {
+            return;
+          }
           thinkingSince = null;
-          speech.say(delta);
+          out.segment ??= this.segment(voice);
+          out.segment.say(delta);
         },
-        onAction: step => {
-          thinkingSince = null;
-          this.island('acting', describeAction(step), stage);
+        onTurnEnd: () => {
+          out.segment?.end();
+          out.segment = null;
         },
-        onSay: text => this.tell(text),
-        onLog: line => log.push(line),
         onThink: () => {
           thinkingSince = Date.now();
+          this.island('thinking', 'Pensando', stage);
         },
-        web: !jarvisSettings.offline,
-        onSearch: query => {
+        onTool: what => {
           thinkingSince = null;
-          this.island('acting', `Pesquisando: ${query}`, stage);
-          this.tell(`Pesquisando ${query}.`);
+          stage = what;
+          this.island('acting', what, heard);
         },
-        onTurn: turn => {
-          this.onScreen = true;
-          stage = turn > 1 ? `Passo ${turn}: ${heard}` : heard;
-          this.island('thinking', 'Olhando a tela', stage);
-        },
+        onLog: line => log.push(line),
         onStep: cost => steps.push(cost),
-        notes: this.notes,
-        runRecipe: call => this.perform(call, voice, rest),
+        runRecipe: call =>
+          runRecipe(
+            call,
+            question => this.confirm(question, voice, heard),
+            this.abort.signal,
+            title => this.island('acting', title, call.recipe.descricao),
+          ),
       });
+      out.segment?.end();
       if (this.abort.signal.aborted) {
-        await speech.cancel();
         return null;
       }
-      await speech.finish();
+      await this.voiceChain;
+      if (!answer && !this.interrupted) {
+        this.island('done', 'Pronto');
+      }
       return this.remember(
         heard,
         answer || (this.interrupted ? 'Parei no meio.' : 'Feito.'),
         action,
       );
     } catch (error) {
-      await speech.cancel();
+      out.segment?.end();
       if (this.interrupted) {
         return '';
       }
@@ -682,10 +484,9 @@ export class JarvisSession {
           [
             describeCost(this.hearingMs, steps, this.confirmMs),
             // Which chip ran it says most about the speed.
-            `Rápido: ${modelStore.activeModel?.name ?? 'Modelo'}, em ${
+            `Modelo: ${modelStore.activeModel?.name ?? 'Modelo'}, em ${
               modelStore.contextInitParams.devices?.join('+') ?? 'automático'
             }`,
-            `Poderoso: ${strongState()}`,
           ].join('\n'),
         );
       }
@@ -693,13 +494,6 @@ export class JarvisSession {
       this.onScreen = false;
       this.abort.signal.removeEventListener('abort', onAbort);
       lease.end();
-    }
-  }
-
-  /** Said beside the work, when there is a voice and nobody else speaks. */
-  private tell(text: string | null): void {
-    if (text && jarvisSettings.narrates && !this.abort.signal.aborted) {
-      this.narrator.say(text);
     }
   }
 
@@ -723,7 +517,6 @@ export class JarvisSession {
         : this.island('thinking', 'Respondendo', text);
     const open = async () => {
       const chosen = await voice.catch(() => null);
-      await this.narrator.quiet();
       if (!chosen || closed) {
         return;
       }
@@ -776,9 +569,10 @@ export class JarvisSession {
   }
 
   private async say(text: string, voice: VoiceLoad): Promise<void> {
-    const speech = this.openSpeech(voice);
+    const speech = this.segment(voice);
     speech.say(text);
-    await speech.finish();
+    speech.end();
+    await this.voiceChain;
   }
 
   /** Asks aloud and waits for the answer; null when none came. */
@@ -789,9 +583,10 @@ export class JarvisSession {
     const askedAt = Date.now();
     try {
       this.phase = 'confirming';
+      // What the model was saying ends before the question starts.
+      await this.voiceChain;
       this.island('speaking', question);
       const chosen = await voice.catch(() => null);
-      await this.narrator.quiet();
       if (chosen && !this.abort.signal.aborted) {
         const speaker = openSpeaker(chosen, () => {});
         this.speaker = speaker;
@@ -845,9 +640,9 @@ export class JarvisSession {
     try {
       for (let attempt = 0; attempt < 2 && decided === null; attempt++) {
         this.phase = 'confirming';
+        await this.voiceChain;
         this.island('confirm', question, detail);
         const chosen = await voice.catch(() => null);
-        await this.narrator.quiet();
         if (chosen && decided === null) {
           const speaker = openSpeaker(chosen, () => {});
           this.speaker = speaker;

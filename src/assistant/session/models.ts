@@ -6,16 +6,20 @@ import {isHydrated} from 'mobx-persist-store';
 import {whisperAsrEngine} from '../../services/asr';
 import type {AsrTier} from '../../services/asr';
 import {ttsRuntime} from '../../services/tts';
-import {asrStore, modelStore, ttsStore} from '../../store';
+import {asrStore, chatSessionStore, modelStore, ttsStore} from '../../store';
+import {
+  toApiCompletionParams,
+  type ApiCompletionParams,
+} from '../../utils/completionTypes';
 import type {Model} from '../../utils/types';
 import {ModelOrigin} from '../../utils/types';
-import {applyDownloadedRecipes} from '../recipes/recipes';
+import type {Notes} from '../core/notebook';
+import {applyDownloadedRecipes, recipeBook} from '../recipes/recipes';
 import {jarvisRuntime} from '../runtime';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
 import {applyPortugueseDefaults} from './defaults';
-import {closeStrong, hasStrong, warmStrong} from './strong';
-import {warmPrompt, type Exchange} from './talk';
+import {warmLoop, type Exchange} from './loop';
 import {loadVoice} from './voice';
 
 /** Shown to the person as is. */
@@ -76,28 +80,43 @@ const loadModel = async (): Promise<void> => {
 };
 
 /**
+ * The chat's own settings (temperature and the rest), so that the model thinks
+ * by voice as well as it does in the chat. Thinking first is a Jarvis choice.
+ */
+export const chatSettings = async (): Promise<Partial<ApiCompletionParams>> => {
+  let settings: Partial<ApiCompletionParams> = {};
+  try {
+    settings = toApiCompletionParams(
+      await chatSessionStore.getCurrentCompletionSettings(),
+    );
+  } catch (error) {
+    console.warn('[jarvis] chat settings not read:', error);
+  }
+  return {...settings, enable_thinking: jarvisSettings.thinks};
+};
+
+/**
  * Runs before every order: a chat in the app may have replaced what the
  * engine remembers. When it did not, this costs only a few tokens.
  */
-const warm = async (history: Exchange[]): Promise<void> => {
+const warm = async (history: Exchange[], notes?: Notes): Promise<void> => {
   if (!modelStore.context) {
     return;
   }
-  if (hasStrong()) {
-    // Not waited for: who needs it waits for it.
-    warmStrong(({engine, stop}) => warmPrompt(engine, stop, history, true));
-  }
+  const settings = await chatSettings();
   const lease = modelStore.tryAcquireGeneration();
   if (!lease) {
     return;
   }
   try {
-    await warmPrompt(
-      lease.engine,
-      toJS(modelStore.activeModel?.stopWords),
+    await warmLoop(lease.engine, {
+      settings,
+      stop: toJS(modelStore.activeModel?.stopWords),
       history,
-      hasStrong(),
-    );
+      web: !jarvisSettings.offline,
+      notes,
+      recipes: recipeBook().receitas.length > 0,
+    });
   } catch (error) {
     console.warn('[jarvis] prompt warm-up failed:', error);
   } finally {
@@ -108,10 +127,13 @@ const warm = async (history: Exchange[]): Promise<void> => {
 let modelLoading: Promise<void> | null = null;
 
 /** Loads the chat model once however many callers ask. */
-export const ensureModel = (history: Exchange[] = []): Promise<void> => {
+export const ensureModel = (
+  history: Exchange[] = [],
+  notes?: Notes,
+): Promise<void> => {
   modelLoading ??= prepareStores()
     .then(loadModel)
-    .then(() => warm(history))
+    .then(() => warm(history, notes))
     .finally(() => {
       modelLoading = null;
     });
@@ -151,9 +173,6 @@ export const applyKeepLoaded = (bubbleRunning: boolean): void => {
     modelStore.disableAutoRelease('jarvis');
   } else {
     modelStore.enableAutoRelease('jarvis');
-    if (!jarvisRuntime.sessionActive) {
-      closeStrong().catch(() => {});
-    }
   }
 };
 

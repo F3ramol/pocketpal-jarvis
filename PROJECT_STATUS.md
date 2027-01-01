@@ -1,5 +1,9 @@
 # Estado do projeto
 
+## v9: um modelo, livre
+
+Verificado por testes automáticos, com um modelo de imitação que pede ferramentas: o laço, várias ferramentas numa rodada, a fala em ordem entre rodadas, a pesquisa, a pergunta no meio, o aviso de "pule esta parte", chamadas escritas como texto, o corte do começo da conversa quando enche e a dica de caminho aprendido. TypeScript, ESLint e o Kotlin (com classes de imitação) passam. Ainda não verificado num celular: a chamada de ferramentas do llama.rn com cada modelo, o tempo de pensar antes de agir e o visual novo.
+
 ## v8 e v8.1: o ciclo
 
 Verificado por testes automáticos, com tela, microfone e modelos simulados: o ciclo, a numeração da tela, a narração, o fim da fala e a segunda escuta. O Kotlin compila com classes de imitação. Ainda não verificado num celular: o ganho no reconhecimento de voz, os dois modelos carregados juntos, as frases escritas pelo modelo pequeno, o toque repetido quando o app ignora o primeiro, o toque longo e o passar para o lado.

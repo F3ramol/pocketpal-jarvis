@@ -1,4 +1,3 @@
-import {parseJob, type Job} from './job';
 import {isAboutPerson, withFact} from './profile';
 import {normalize} from './text';
 
@@ -19,11 +18,8 @@ export interface Notes {
   readonly profile: string;
   write: (text: string) => void;
   keep: (text: string) => void;
-  /** A new order starts on a clean page, a resumed one on its own. */
-  clearDraft: (notes?: readonly string[]) => void;
-  /** The order being done, or stopped halfway. */
-  readonly job: Job | null;
-  saveJob: (job: Job | null) => void;
+  /** A new conversation starts on a clean page. */
+  clearDraft: () => void;
   /** Erases a kept note by its number, from 1. */
   erase: (number: number) => boolean;
 }
@@ -35,16 +31,11 @@ export interface Notes {
 export class Notebook implements Notes {
   draft: string[] = [];
 
-  private unsaved = '';
   private unsavedProfile = '';
 
   constructor(
     private readonly load: () => string,
     private readonly save: (page: string) => void,
-    private readonly loadJob = () => this.unsaved,
-    private readonly storeJob = (job: string) => {
-      this.unsaved = job;
-    },
     private readonly loadProfile = () => this.unsavedProfile,
     private readonly storeProfile = (profile: string) => {
       this.unsavedProfile = profile;
@@ -53,14 +44,6 @@ export class Notebook implements Notes {
 
   get profile(): string {
     return this.loadProfile();
-  }
-
-  get job(): Job | null {
-    return parseJob(this.loadJob());
-  }
-
-  saveJob(job: Job | null): void {
-    this.storeJob(job ? JSON.stringify(job) : '');
   }
 
   get kept(): string[] {
@@ -92,8 +75,8 @@ export class Notebook implements Notes {
     return true;
   }
 
-  clearDraft(notes: readonly string[] = []): void {
-    this.draft = [...notes];
+  clearDraft(): void {
+    this.draft = [];
   }
 }
 

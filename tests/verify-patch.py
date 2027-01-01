@@ -67,7 +67,7 @@ checks = {
     'whisper gets a shorter window and looks for alternatives': 'audioCtx' in patch_v2 and 'beamSize' in patch_v2,
     'every gesture reaches the screen': all(f'fun {name}(' in module and f'fun {name}(' in access for name in ('tap', 'longPress', 'swipe', 'typeText', 'scroll')),
     'a click that did nothing is touched again': 'private fun press(' in access and 'touchAt(item.node)' in access,
-    'an order is a loop, not a plan': (root / 'src/assistant/session/cycle.ts').exists() and not (root / 'src/assistant/session/stages.ts').exists(),
+    'one model, one free loop, no task splitting': (root / 'src/assistant/session/loop.ts').exists() and not any((root / p).exists() for p in ('src/assistant/session/cycle.ts', 'src/assistant/session/strong.ts', 'src/assistant/recipes/tasks.ts', 'src/assistant/session/stages.ts')),
     'v2 patch runs after the first one': 'patch_v2.py' in script,
     'plain JSON calls work in the written chat': 'parseTextTalentCall' in script,
     'settings card integrated': 'AssistantSettingsCard' in script,

@@ -15,13 +15,11 @@ export const describeCost = (
   const sum = (pick: (step: StepCost) => number | undefined) =>
     steps.reduce((total, step) => total + (pick(step) ?? 0), 0);
   const turns = steps.filter(step => step.modelMs > 0).length;
-  const strong = steps.filter(step => step.who === 'strong').length;
   const read = sum(s => s.timings?.prompt_n);
   const wrote = sum(s => s.timings?.predicted_n);
   return [
     `Entender a voz: ${seconds(hearingMs)}`,
     `Modelo: ${seconds(sum(s => s.modelMs))} em ${turns} pensada${turns === 1 ? '' : 's'}` +
-      (strong > 0 ? `, ${strong} com o poderoso` : '') +
       ` (leu ${read} tokens a ${rate(
         read,
         sum(s => s.timings?.prompt_ms),

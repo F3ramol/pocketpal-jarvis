@@ -22,12 +22,16 @@ class IslandView(
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val orb = OrbView(context)
-    private val title = label(14f, Color.WHITE, 2).apply { typeface = Typeface.DEFAULT_BOLD }
-    private val detail = label(12.5f, Color.argb(200, 255, 255, 255), 3)
+    private val title = label(14f, Color.WHITE, 2).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        letterSpacing = 0.01f
+    }
+    private val detail = label(12.5f, Color.rgb(150, 150, 150), 3)
     private val buttons = LinearLayout(context)
     private val shell = GradientDrawable().apply {
         cornerRadius = dp(26f)
-        setColor(Color.argb(242, 12, 12, 18))
+        setColor(Color.argb(248, 0, 0, 0))
+        setStroke(dp(1f).toInt(), Color.argb(46, 255, 255, 255))
     }
 
     init {
@@ -46,7 +50,7 @@ class IslandView(
             addView(title)
             addView(detail)
         }
-        val close = label(17f, Color.argb(190, 255, 255, 255), 1).apply {
+        val close = label(15f, Color.rgb(140, 140, 140), 1).apply {
             text = "✕"
             gravity = Gravity.CENTER
             contentDescription = "Cancelar"
@@ -62,8 +66,8 @@ class IslandView(
         })
         buttons.apply {
             gravity = Gravity.CENTER
-            addView(choice("Não", Color.argb(60, 255, 255, 255)) { onButton("no") })
-            addView(choice("Sim", AssistantState.DONE.color) { onButton("yes") })
+            addView(choice("Não", filled = false) { onButton("no") })
+            addView(choice("Sim", filled = true) { onButton("yes") })
         }
         addView(buttons)
     }
@@ -80,7 +84,9 @@ class IslandView(
         detail.text = detailText.replace('\n', ' ')
         detail.visibility = if (detailText.isBlank()) View.GONE else View.VISIBLE
         buttons.visibility = if (state == AssistantState.CONFIRM) View.VISIBLE else View.GONE
-        shell.setStroke(dp(1.5f).toInt(), (state.color and 0x00FFFFFF) or (0xB0 shl 24))
+        // A question waiting for an answer gets a brighter edge, still no colour.
+        val edge = if (state == AssistantState.CONFIRM || state == AssistantState.ERROR) 110 else 46
+        shell.setStroke(dp(1f).toInt(), Color.argb(edge, 255, 255, 255))
     }
 
     fun setLevel(level: Float) = orb.setLevel(level)
@@ -101,14 +107,20 @@ class IslandView(
             .setDuration(200).setInterpolator(DecelerateInterpolator()).withEndAction(end).start()
     }
 
-    private fun choice(text: String, color: Int, action: () -> Unit): View =
-        label(14f, Color.WHITE, 1).apply {
+    /** White pill for yes, thin outline for no. */
+    private fun choice(text: String, filled: Boolean, action: () -> Unit): View =
+        label(14f, if (filled) Color.BLACK else Color.WHITE, 1).apply {
             this.text = text
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 cornerRadius = dp(20f)
-                setColor(color)
+                if (filled) {
+                    setColor(Color.WHITE)
+                } else {
+                    setColor(Color.TRANSPARENT)
+                    setStroke(dp(1f).toInt(), Color.argb(90, 255, 255, 255))
+                }
             }
             layoutParams = LayoutParams(dp(110f).toInt(), dp(42f).toInt()).apply {
                 val margin = dp(6f).toInt()

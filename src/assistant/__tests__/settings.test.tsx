@@ -85,7 +85,6 @@ describe('Jarvis settings', () => {
     });
     jarvisSettings.setModelId(null);
     jarvisSettings.setVoiceId(null);
-    jarvisSettings.setUnfinishedJob('');
   });
   afterEach(() => {
     Platform.OS = os;
@@ -143,49 +142,30 @@ describe('Jarvis settings', () => {
   it('picks a model from a list instead of going around', async () => {
     const screen = render(<AssistantSettingsCard />);
     fireEvent.press(await screen.findByText('Pensar e lembrar'));
-    fireEvent.press(
-      screen.getByLabelText('Modelo rápido: O mesmo do chat. Trocar'),
-    );
+    fireEvent.press(screen.getByLabelText('Modelo: O mesmo do chat. Trocar'));
     expect(screen.getByText('Modelo A')).toBeTruthy();
     fireEvent.press(screen.getByText('Modelo B'));
     expect(jarvisSettings.modelId).toBe('b');
-
-    // The strong one is another field, and cannot be the same model.
-    fireEvent.press(screen.getByLabelText(/^Modelo poderoso: Nenhum/));
-    expect(screen.queryAllByText('Modelo B')).toHaveLength(1);
-    fireEvent.press(screen.getByText('Modelo A'));
-    expect(jarvisSettings.strongModelId).toBe('a');
-    jarvisSettings.setStrongModelId(null);
+    // There is one model only: nothing else to choose.
+    expect(screen.queryByText(/poderoso/)).toBeNull();
+    fireEvent(
+      screen.getByLabelText('Pensar antes de agir'),
+      'valueChange',
+      false,
+    );
+    expect(jarvisSettings.thinks).toBe(false);
+    jarvisSettings.setThinks(true);
   });
 
   it('turns the internet off in one place', async () => {
     const screen = render(<AssistantSettingsCard />);
     fireEvent.press(
-      await screen.findByText('Modo offline, velocidade e tarefas'),
+      await screen.findByText('Modo offline, velocidade e atalhos'),
     );
     fireEvent(screen.getByLabelText('Modo offline'), 'valueChange', true);
     expect(jarvisSettings.offline).toBe(true);
     await expect(updateRecipes()).rejects.toThrow('offline');
     jarvisSettings.setOffline(false);
-  });
-
-  it('lets a stopped order be dropped', async () => {
-    jarvisSettings.setUnfinishedJob(
-      JSON.stringify({
-        task: 'ver o preço',
-        wantsAnswer: true,
-        done: [],
-        ahead: ['x'],
-        notes: [],
-        added: [],
-        at: Date.now(),
-      }),
-    );
-    const screen = render(<AssistantSettingsCard />);
-    fireEvent.press(await screen.findByText('Pensar e lembrar'));
-    fireEvent.press(screen.getByText('Cancelar essa tarefa'));
-    expect(jarvisSettings.unfinishedJob).toBe('');
-    expect(screen.queryByText('Cancelar essa tarefa')).toBeNull();
   });
 
   it('keeps a voice that exists only online', () => {

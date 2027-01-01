@@ -2,12 +2,19 @@
 
 Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo com modelos que você baixa e escolhe no PocketPal. Este repositório é um pacote aplicado sobre o [PocketPal oficial](https://github.com/a-ghorbani/pocketpal-ai).
 
-## v8.1: o pequeno escreve as frases
+## v9: um modelo, livre
 
-- **Divisão clara:** o poderoso responde com um número ou poucas palavras ("qual das duas Anas"). O rápido transforma isso na frase falada: perguntas, o que vai fazer, cada passo e o final. O código confere: frase que não fala do pedido não é dita. Com um modelo só, os passos são ditos pelo código para não parar o trabalho.
-- **Pergunta com contexto:** toda pergunta diz do que se trata. Se o modelo não sabe dizer o que falta, ele não pergunta.
-- **Perguntas comuns não viram toque na tela:** antes de escolher, o modelo vê exemplos parecidos com o pedido; na dúvida, decide se a tela é mesmo necessária.
-- **Menos releitura com um modelo só:** a busca e a resposta continuam na mesma conversa.
+O Jarvis agora funciona como o chat normal do PocketPal: o mesmo modelo, com as mesmas configurações, decide tudo sozinho.
+
+- **Sem divisão de tarefas e sem regras fixas.** Nada de "se tiver a palavra X, faça Y". O modelo recebe o pedido e um conjunto de ferramentas (olhar a tela, tocar, escrever, rolar, voltar, abrir app, abrir link, ajustar o celular, pesquisar, ler página, perguntar a você, anotar, lembrar, calcular e atalhos) e usa quais quiser, na ordem que quiser, quantas vezes quiser. Isso se chama *chamada de ferramentas* (tool calling), e o jeito de trabalhar em volta é um *agente em laço* (agent loop, ou ReAct).
+- **Fala quantas vezes quiser.** Tudo o que o modelo escreve fora das ferramentas é falado, em ordem, sem parar o trabalho. Ele termina quando responde sem pedir nenhuma ferramenta.
+- **Um modelo só.** O modelo poderoso saiu. Quem escolhe o modelo é o cartão **Pensar e lembrar** (ou o mesmo do chat).
+- **Pensa como no chat.** Usa a temperatura e o resto das configurações do chat. Em modelos que sabem pensar (como Qwen3), ele pensa antes de agir; dá para desligar em **Pensar antes de agir**.
+- **Sem limite de tempo nem de passos.** Se ficar muitas tentativas numa mesma parte sem avançar, o sistema avisa o modelo: "pule esta parte e tente de outro jeito". Quem para é ele, ou você.
+- **Seja direto:** as instruções pedem para agir sem rodeios e falar pouco.
+- **Caminhos aprendidos viram dica**, não repetição automática. **Tarefas prontas viraram atalhos** que o modelo pode usar se quiser.
+- **Comandos fixos:** só "para" e "nova conversa" continuam sem passar pelo modelo.
+- **Visual preto e branco:** bolinha preta com anel branco fino (o estado aparece no movimento, não na cor), ilha preta com borda fina e botões de contorno, e cartões de configuração pretos.
 
 ## Novidades da v8: o ciclo
 
@@ -79,7 +86,7 @@ O Jarvis não lê mais os contatos, não liga e não tem tarefa pronta de mensag
 ## Compilar sem PC
 
 1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
-2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v8.1`.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v9`.
 3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
 
 O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.
@@ -106,8 +113,8 @@ Antes de enviar, publicar, apagar ou confirmar ele pergunta, e só segue com um 
 
 ## Limites
 
-- Tarefas com vários passos dependem do modelo. Um modelo pequeno é mais rápido e vai bem nas tarefas prontas, mas erra mais no resto.
-- Dois modelos ocupam mais memória. O poderoso só carrega se houver espaço livre para os dois; sem ele, o rápido faz tudo.
+- Tarefas com vários passos dependem do modelo. Um modelo pequeno é mais rápido, mas erra mais.
+- Pensar antes de agir deixa o modelo mais esperto, mas demora mais para começar a falar. Com modelos sem ferramentas no formato do chat (template sem tool calling), ele tenta entender chamadas escritas no texto, mas pode errar mais.
 - Jogos, vídeos e telas protegidas não mostram seu conteúdo ao Android, então ele não consegue ler nem tocar neles.
 - Com **Deixar tudo carregado** ligado, os modelos ocupam memória enquanto o botão estiver ativo. Se o celular fechar o app, desligue essa opção.
 - O estado dos testes está em [PROJECT_STATUS.md](PROJECT_STATUS.md).

@@ -10,8 +10,10 @@ export class JarvisSettings {
   voiceId: string | null = null;
   /** 1 is the normal speed. */
   speechRate = 1.15;
-  /** Say each step while working on the screen. */
+  /** Speak what the model says while it works, not only the last answer. */
   narrates = true;
+  /** Let models that can think do so before acting, as in the chat. */
+  thinks = true;
   /** Keep listening after every answer, not only after a question. */
   continuous = false;
   /** Keep the models loaded while the bubble is on. */
@@ -22,12 +24,8 @@ export class JarvisSettings {
   webSearch = true;
   /** Extra words for the recognizer, separated by commas. */
   customWords = '';
-  /** The fast model, for almost everything; null follows the app's current. */
+  /** The model Jarvis uses; null follows the app's current one. */
   modelId: string | null = null;
-  /** The strong one, loaded only for what is hard; null has none. */
-  strongModelId: string | null = null;
-  /** Why the strong one could not be loaded last time. */
-  strongProblem = '';
   /** The low-memory warning was accepted once. */
   memoryWarningAccepted = false;
   /** Portuguese was applied once to PocketPal's own voice settings. */
@@ -41,8 +39,6 @@ export class JarvisSettings {
   profile = '';
   /** Orders that worked and how, as JSON. */
   habits = '';
-  /** An order stopped halfway, to go on with later. */
-  unfinishedJob = '';
   /** receitas.json as last downloaded. */
   recipesJson = '';
   /** Where the time of the last order went, for the settings card. */
@@ -59,14 +55,13 @@ export class JarvisSettings {
       properties: [
         'voiceSource',
         'narrates',
+        'thinks',
         'continuous',
         'keepLoaded',
         'customWords',
         'offline',
         'webSearch',
         'modelId',
-        'strongModelId',
-        'strongProblem',
         'profile',
         'habits',
         'memoryWarningAccepted',
@@ -78,7 +73,6 @@ export class JarvisSettings {
         'chatId',
         'recipesJson',
         'keptNotes',
-        'unfinishedJob',
       ],
       storage: AsyncStorage,
     }).then(
@@ -109,9 +103,6 @@ export class JarvisSettings {
   setKeptNotes(value: string) {
     this.keptNotes = value;
   }
-  setUnfinishedJob(value: string) {
-    this.unfinishedJob = value;
-  }
   setRecipesJson(value: string) {
     this.recipesJson = value;
   }
@@ -125,12 +116,8 @@ export class JarvisSettings {
     this.offline = value;
     this.webSearch = true;
   }
-  setStrongModelId(value: string | null) {
-    this.strongModelId = value;
-    this.strongProblem = '';
-  }
-  setStrongProblem(value: string) {
-    this.strongProblem = value;
+  setThinks(value: boolean) {
+    this.thinks = value;
   }
   setProfile(value: string) {
     this.profile = value;

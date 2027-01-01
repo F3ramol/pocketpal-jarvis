@@ -8,7 +8,6 @@ import {
   recipeNamed,
 } from '../recipes/recipes';
 import {runRecipe} from '../recipes/runRecipe';
-import {splitTasks} from '../recipes/tasks';
 
 jest.mock('../native/AssistantBridge', () => ({
   AssistantBridge: {
@@ -28,7 +27,7 @@ const filled =
   'App: WhatsApp\n1 [campo] Mensagem = "chego às 8"\n2 [botão] Enviar';
 const empty = 'App: WhatsApp\n1 [campo] Mensagem\n2 [botão] Voz';
 
-describe('sentences that need no model', () => {
+describe('recipe phrases', () => {
   it.each([
     ['me leva até o aeroporto de Guarulhos', 'rota', {lugar: 'aeroporto de Guarulhos'}],
     ['como chego na Avenida Paulista', 'rota', {lugar: 'Avenida Paulista'}],
@@ -50,33 +49,6 @@ describe('sentences that need no model', () => {
     'quanto custa mandar mensagem para fora',
   ])('leaves "%s" to the model', text => {
     expect(matchRecipe(text)).toBeNull();
-  });
-});
-
-describe('splitTasks', () => {
-  const understood = (part: string) =>
-    /^(liga a lanterna|abre o YouTube|manda oi pra Ana|abre o Maps|toca Anitta)$/.test(
-      part,
-    );
-
-  it('makes a list only when it is one', () => {
-    expect(
-      splitTasks(
-        'manda oi pra Ana, depois abre o Maps e depois toca Anitta',
-        understood,
-      ),
-    ).toEqual(['manda oi pra Ana', 'abre o Maps', 'toca Anitta']);
-    expect(splitTasks('liga a lanterna e abre o YouTube', understood)).toEqual([
-      'liga a lanterna',
-      'abre o YouTube',
-    ]);
-    const message = 'manda mensagem pra Ana dizendo que depois eu passo aí';
-    expect(splitTasks(message, understood)).toEqual([message]);
-    // One piece that needs thinking sends the whole order to the model.
-    const mixed = 'abre o Maps e me diz se tem trânsito';
-    expect(splitTasks(mixed, understood)).toEqual([mixed]);
-    const names = 'quem são João e Maria';
-    expect(splitTasks(names, understood)).toEqual([names]);
   });
 });
 

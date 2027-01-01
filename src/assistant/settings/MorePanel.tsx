@@ -16,12 +16,12 @@ export const MorePanel = observer(() => {
   const cost = useTask();
   return (
     <Panel
-      title="Modo offline, velocidade e tarefas"
-      summary={`${jarvisSettings.offline ? 'Offline' : 'Usando a internet'}, memória, tempo do último pedido e tarefas prontas`}
+      title="Modo offline, velocidade e atalhos"
+      summary={`${jarvisSettings.offline ? 'Offline' : 'Usando a internet'}, memória, tempo do último pedido e atalhos`}
       collapsible>
       <Toggle
         title="Modo offline"
-        hint="Ligado, o Jarvis não usa a internet para nada: em vez de pesquisar, responde com o que o modelo poderoso sabe, e isso pode estar errado ou velho. Desligado, ele pesquisa no You.com ou na Wikipédia, e só as palavras da busca saem do celular. Os outros aplicativos continuam com a internet deles."
+        hint="Ligado, o Jarvis não usa a internet para nada: em vez de pesquisar, responde com o que o modelo sabe, e isso pode estar errado ou velho. Desligado, ele pesquisa no You.com ou na Wikipédia, e só as palavras da busca saem do celular. Os outros aplicativos continuam com a internet deles."
         value={jarvisSettings.offline}
         onChange={jarvisSettings.setOffline}
       />
@@ -64,8 +64,8 @@ export const MorePanel = observer(() => {
         {cost.message}
       </Block>
       <Block
-        title="Tarefas prontas"
-        hint={`${recipeBook()
+        title="Atalhos"
+        hint={`O modelo pode usar quando quiser, em vez de mexer na tela: ${recipeBook()
           .receitas.map(recipe => recipe.descricao)
           .join(', ')}.`}>
         <Button
@@ -73,10 +73,10 @@ export const MorePanel = observer(() => {
           disabled={jarvisSettings.offline}
           onPress={recipes.run(async () =>
             (await updateRecipes())
-              ? 'Tarefas atualizadas.'
+              ? 'Atalhos atualizados.'
               : 'Você já tem as mais novas.',
           )}>
-          Buscar tarefas novas
+          Buscar atalhos novos
         </Button>
         {recipes.message}
       </Block>
