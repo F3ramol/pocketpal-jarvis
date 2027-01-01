@@ -2,6 +2,12 @@
 
 Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo com modelos que você baixa e escolhe no PocketPal. Este repositório é um pacote aplicado sobre o [PocketPal oficial](https://github.com/a-ghorbani/pocketpal-ai).
 
+## v9.2: tela de bloqueio e contexto
+
+- **Bolinha na tela de bloqueio.** Precisa da Acessibilidade do Jarvis ligada. Com o celular bloqueado ele só responde, pesquisa e faz contas; não mexe em nada, e não usa suas notas nem as conversas de antes. Ao desbloquear, volta ao normal na hora: o bloqueio é perguntado ao Android antes de cada passo, nunca guardado.
+- **Só ouve depois do toque.** Não há palavra de ativação.
+- **Cabe no contexto padrão de 2048:** ferramentas com descrições curtas e espaço da resposta que se ajusta. Para tarefas longas, use 8192. Se não couber, ele fala o que mudar.
+
 ## v9: um modelo, livre
 
 O Jarvis agora funciona como o chat normal do PocketPal: o mesmo modelo, com as mesmas configurações, decide tudo sozinho.
@@ -86,7 +92,7 @@ O Jarvis não lê mais os contatos, não liga e não tem tarefa pronta de mensag
 ## Compilar sem PC
 
 1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
-2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v9`.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v9.2`.
 3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
 
 O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.

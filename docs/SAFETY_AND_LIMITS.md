@@ -12,6 +12,10 @@ No chat escrito não há como confirmar por voz, então as ações do meio tamb�
 
 A regra olha o texto do botão. Um botão sem nome, só com desenho ou com um nome incomum pode escapar dela. Não use o Jarvis dentro de apps de banco.
 
+## Tela de bloqueio
+
+Qualquer pessoa com o celular na mão pode tocar na bolinha. Por isso, bloqueado, o Jarvis só responde, pesquisa e faz contas. As notas, **Sobre você** e as conversas de antes não vão para o modelo. A parte Android também recusa qualquer ação na tela, abrir apps e comandos do sistema, mesmo que o modelo peça.
+
 ## Tarefas prontas
 
 - Uma tarefa que envia algo precisa perguntar antes. Um arquivo de tarefas que não pergunte é recusado inteiro.

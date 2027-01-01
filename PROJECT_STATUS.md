@@ -1,5 +1,9 @@
 # Estado do projeto
 
+## v9.2: tela de bloqueio e contexto
+
+Verificado por testes automáticos: as ferramentas e os dados com o celular bloqueado, bloquear e desbloquear no meio de um pedido, a recusa antiga que não se repete e o contexto de 2048. O Kotlin compila com classes de imitação. Ainda não verificado num celular: a bolinha sobre a tela de bloqueio, o microfone nela e a troca de janela ao desbloquear.
+
 ## v9: um modelo, livre
 
 Verificado por testes automáticos, com um modelo de imitação que pede ferramentas: o laço, várias ferramentas numa rodada, a fala em ordem entre rodadas, a pesquisa, a pergunta no meio, o aviso de "pule esta parte", chamadas escritas como texto, o corte do começo da conversa quando enche e a dica de caminho aprendido. TypeScript, ESLint e o Kotlin (com classes de imitação) passam. Ainda não verificado num celular: a chamada de ferramentas do llama.rn com cada modelo, o tempo de pensar antes de agir e o visual novo.

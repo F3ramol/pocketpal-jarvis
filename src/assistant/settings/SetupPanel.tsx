@@ -152,7 +152,7 @@ export const SetupPanel = observer(() => {
         ]),
     {
       title: 'Controlar a tela (acessibilidade)',
-      hint: 'Ative “Assistente Jarvis” na lista. Se aparecer “configuração restrita”: toque em Desbloquear, depois em ⋮ e em “Permitir configurações restritas”, e tente de novo.',
+      hint: 'Também deixa a bolinha aparecer na tela de bloqueio. Ative “Assistente Jarvis” na lista. Se aparecer “configuração restrita”: toque em Desbloquear, depois em ⋮ e em “Permitir configurações restritas”, e tente de novo.',
       done: !!status?.accessibility,
       needed: false,
       action: 'Ativar',

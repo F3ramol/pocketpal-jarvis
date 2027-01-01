@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityWindowInfo
 import com.pocketpal.assistant.accessibility.ScreenText.Risk
+import com.pocketpal.assistant.bridge.PhoneLock
 import com.pocketpal.assistant.overlay.AssistantOverlayService
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -43,6 +44,7 @@ class AssistantAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         current = this
+        AssistantOverlayService.placeAgain()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -54,6 +56,7 @@ class AssistantAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         if (current === this) current = null
+        AssistantOverlayService.placeAgain()
         super.onDestroy()
     }
 
@@ -128,6 +131,8 @@ class AssistantAccessibilityService : AccessibilityService() {
      * rootInActiveWindow alone can return the wrong one.
      */
     private fun targetRoot(): AccessibilityNodeInfo? {
+        // The phone may be locked in the middle of a longer action.
+        if (PhoneLock.isLocked(this)) return null
         val all = windows
         val usable = all.filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         usable.firstOrNull { it.isFocused }?.root?.let { return it }

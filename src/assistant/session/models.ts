@@ -14,6 +14,7 @@ import {
 import type {Model} from '../../utils/types';
 import {ModelOrigin} from '../../utils/types';
 import type {Notes} from '../core/notebook';
+import {AssistantBridge} from '../native/AssistantBridge';
 import {applyDownloadedRecipes, recipeBook} from '../recipes/recipes';
 import {jarvisRuntime} from '../runtime';
 import {jarvisSettings} from '../settings/jarvisSettings';
@@ -116,6 +117,7 @@ const warm = async (history: Exchange[], notes?: Notes): Promise<void> => {
       web: !jarvisSettings.offline,
       notes,
       recipes: recipeBook().receitas.length > 0,
+      locked: await AssistantBridge.isLocked(),
     });
   } catch (error) {
     console.warn('[jarvis] prompt warm-up failed:', error);

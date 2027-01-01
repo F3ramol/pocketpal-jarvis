@@ -52,6 +52,8 @@ export interface Exchange {
   answer: string;
   /** What was done for it, in a few words. */
   action?: string;
+  /** Said on the lock screen, where earlier talk must not be told. */
+  locked?: boolean;
 }
 
 export interface ResearchTools {
@@ -92,6 +94,8 @@ export interface LoopOptions {
   searchTools?: ResearchTools;
   /** How long a screen that did not change is given to change. */
   settleMs?: number;
+  /** Whether the phone is locked at this moment; asked before every step. */
+  isLocked?: () => Promise<boolean>;
 }
 
 export interface LoopOutcome {
@@ -100,6 +104,8 @@ export interface LoopOutcome {
   acted: boolean;
   /** What was done, in a few words, for the next orders to know it. */
   action?: string;
+  /** The phone was locked when it ended. */
+  locked?: boolean;
 }
 
 /** Turns without anything new before the watch speaks. */
@@ -121,6 +127,31 @@ const LATE_SCREEN_MS = 700;
 /** Characters per token, roughly, for Portuguese. */
 const CHARS_PER_TOKEN = 2.8;
 const ANSWER_TOKENS = 700;
+/** The least an answer needs: a short sentence or a call or two. */
+const MIN_ANSWER_TOKENS = 160;
+/** At most this share of a small window is kept for the answer. */
+const ANSWER_SHARE = 0.35;
+/** What the chat template adds around the messages, and the guess's error. */
+const MARGIN_TOKENS = 128;
+/** A tool's reply is never cut below this when room runs out. */
+const MIN_REPLY_CHARS = 400;
+
+/** The model's window cannot hold even the rules and the tools. */
+export class ContextTooSmall extends Error {
+  constructor(readonly tokens: number) {
+    super(
+      `O contexto do modelo está em ${tokens}, e não cabe. Aumente para 8192 em Configurações, Context Size, e recarregue o modelo.`,
+    );
+    this.name = 'ContextTooSmall';
+  }
+}
+
+/** llama.rn's own words when the window overflowed anyway. */
+export const isContextFull = (error: unknown): boolean =>
+  error instanceof ContextTooSmall ||
+  /context (is )?full|exceeds? (the )?context|n_ctx|context (size|length|window)|kv cache/i.test(
+    error instanceof Error ? error.message : String(error),
+  );
 
 const CHANGES_SCREEN = new Set<string>([
   'tocar',
@@ -147,7 +178,7 @@ const fn = (
   description: string,
   properties: Record<
     string,
-    {type: string; description: string; enum?: readonly string[]}
+    {type: string; description?: string; enum?: readonly string[]}
   > = {},
   required: string[] = [],
 ) => ({
@@ -155,148 +186,101 @@ const fn = (
   function: {
     name,
     description,
-    parameters: {type: 'object', properties, required},
+    parameters: {
+      type: 'object',
+      properties,
+      ...(required.length > 0 ? {required} : {}),
+    },
   },
 });
 
-const ITEM = {
-  type: 'integer',
-  description: 'O número do item, como aparece na tela.',
-};
+const ITEM = {type: 'integer', description: 'Número do item na tela.'};
+const TEXT = {type: 'string'};
 
-/** What it can do. English names, which models call more reliably. */
+/**
+ * What it can do. English names, which models call more reliably; short
+ * words, because every order carries all of them.
+ */
 export const toolsFor = (web: boolean, recipes: boolean) => [
-  fn(
-    'read_screen',
-    'Lê a tela do celular agora. Cada item que pode ser tocado tem um número.',
-  ),
-  fn('tap', 'Toca num item da tela.', {item: ITEM}, ['item']),
-  fn(
-    'type_text',
-    'Escreve um texto num campo da tela (substitui o que estava nele).',
-    {
-      item: ITEM,
-      text: {type: 'string', description: 'O texto a escrever.'},
-    },
-    ['item', 'text'],
-  ),
-  fn('long_press', 'Segura o dedo num item da tela.', {item: ITEM}, ['item']),
+  fn('read_screen', 'Lê a tela. Cada item tem um número.'),
+  fn('tap', 'Toca num item.', {item: ITEM}, ['item']),
+  fn('type_text', 'Escreve num campo.', {item: ITEM, text: TEXT}, [
+    'item',
+    'text',
+  ]),
+  fn('long_press', 'Segura num item.', {item: ITEM}, ['item']),
   fn(
     'scroll',
-    'Rola a tela para ver mais.',
-    {
-      direction: {
-        type: 'string',
-        description: 'down para ver o que está abaixo, up para voltar.',
-        enum: ['down', 'up'],
-      },
-    },
+    'Rola a tela.',
+    {direction: {type: 'string', enum: ['down', 'up']}},
     ['direction'],
   ),
   fn(
     'swipe',
-    'Passa para o lado (fotos, páginas, abas).',
-    {
-      direction: {
-        type: 'string',
-        description: 'next ou previous.',
-        enum: ['next', 'previous'],
-      },
-    },
+    'Passa para o lado.',
+    {direction: {type: 'string', enum: ['next', 'previous']}},
     ['direction'],
   ),
-  fn('press_enter', 'Aperta enter ou enviar no teclado.'),
+  fn('press_enter', 'Aperta enter.'),
   fn('back', 'Volta uma tela.'),
-  fn('home', 'Vai para a tela inicial do celular.'),
-  fn(
-    'open_app',
-    'Abre um aplicativo pelo nome.',
-    {app: {type: 'string', description: 'O nome do aplicativo.'}},
-    ['app'],
-  ),
-  fn(
-    'open_url',
-    'Abre um endereço da internet no navegador.',
-    {url: {type: 'string', description: 'O endereço.'}},
-    ['url'],
-  ),
+  fn('home', 'Vai para a tela inicial.'),
+  fn('open_app', 'Abre um app.', {app: TEXT}, ['app']),
+  fn('open_url', 'Abre um link.', {url: TEXT}, ['url']),
   fn(
     'phone_setting',
-    'Muda algo do celular sem precisar da tela: lanterna, volume, música, alarme, timer, notificações, Wi-Fi, Bluetooth.',
+    'Muda algo do celular sem a tela.',
     {
-      command: {
-        type: 'string',
-        description: 'O que fazer.',
-        enum: SYSTEM_COMMANDS,
-      },
-      value: {
-        type: 'string',
-        description:
-          'Só para timer (em segundos, como 300) e alarme (hora, como 07:30).',
-      },
+      command: {type: 'string', enum: SYSTEM_COMMANDS},
+      value: {type: 'string', description: 'timer: segundos; alarme: 07:30'},
     },
     ['command'],
   ),
   ...(web
-    ? [
-        fn(
-          'web_search',
-          'Pesquisa na internet e devolve trechos das páginas encontradas.',
-          {query: {type: 'string', description: 'O que pesquisar.'}},
-          ['query'],
-        ),
-      ]
+    ? [fn('web_search', 'Pesquisa na internet.', {query: TEXT}, ['query'])]
     : []),
-  fn(
-    'read_page',
-    'Lê o texto inteiro da página aberta na tela, rolando até o fim.',
-  ),
-  fn(
-    'ask_person',
-    'Pergunta algo à pessoa em voz alta e espera a resposta. Só quando faltar algo que só ela sabe.',
-    {question: {type: 'string', description: 'A pergunta.'}},
-    ['question'],
-  ),
-  fn(
-    'write_note',
-    'Anota algo no seu bloco de notas para não esquecer enquanto trabalha.',
-    {note: {type: 'string', description: 'A nota.'}},
-    ['note'],
-  ),
-  fn(
-    'remember',
-    'Guarda para sempre algo que a pessoa pediu para lembrar, ou algo sobre ela.',
-    {fact: {type: 'string', description: 'O que guardar.'}},
-    ['fact'],
-  ),
-  fn(
-    'calculate',
-    'Faz uma conta com exatidão.',
-    {expression: {type: 'string', description: 'A conta, como 12*7+3.'}},
-    ['expression'],
-  ),
+  fn('read_page', 'Lê a página aberta inteira.'),
+  fn('ask_person', 'Pergunta algo à pessoa.', {question: TEXT}, ['question']),
+  fn('write_note', 'Anota algo enquanto trabalha.', {note: TEXT}, ['note']),
+  fn('remember', 'Guarda algo sobre a pessoa para sempre.', {fact: TEXT}, [
+    'fact',
+  ]),
+  fn('calculate', 'Faz uma conta.', {expression: TEXT}, ['expression']),
   ...(recipes
     ? [
         fn(
           'shortcut',
-          `Atalho pronto para uma tarefa comum, mais rápido que mexer na tela. Atalhos:\n${recipeBook()
+          `Atalho pronto: ${recipeBook()
             .receitas.map(
-              ({nome, descricao, campos}) =>
-                `- ${nome}: ${descricao} (campos: ${Object.keys(campos).join(', ') || 'nenhum'})`,
+              ({nome, campos}) => `${nome}(${Object.keys(campos).join(', ')})`,
             )
-            .join('\n')}`,
-          {
-            name: {type: 'string', description: 'O nome do atalho.'},
-            values: {
-              type: 'object',
-              description: 'Os campos do atalho e seus valores.',
-            },
-          },
+            .join(', ')}.`,
+          {name: TEXT, values: {type: 'object'}},
           ['name'],
         ),
       ]
     : []),
 ];
+
+/** On the lock screen anyone may be asking: only answers, nothing of the phone. */
+const LOCKED_TOOLS = new Set(['web_search', 'ask_person', 'calculate']);
+const LOCKED_REPLY =
+  'O celular está bloqueado: agora só dá para responder e pesquisar. Diga à pessoa para desbloquear e pedir de novo.';
+
+export const lockedTools = (web: boolean) =>
+  toolsFor(web, false).filter(({function: {name}}) => LOCKED_TOOLS.has(name));
+
+/** The rules on the lock screen; nothing personal is in them. */
+export const lockedPrompt = (web: boolean): string =>
+  [
+    'Você é o Jarvis, um assistente de voz. Fale sempre em português do Brasil.',
+    '- O celular está bloqueado. Você só pode responder' +
+      (web ? ' e pesquisar na internet.' : '.'),
+    '- Se pedirem para mexer no celular, diga em uma frase que é preciso desbloquear e pedir de novo.',
+    '- Tudo o que você escrever é falado em voz alta. Seja direto: frases curtas e naturais, sem listas, sem markdown, sem emojis.',
+    web
+      ? '- Para fatos atuais ou que você não sabe com certeza, pesquise. Não invente.'
+      : '- Você está sem internet: responda com o que sabe e diga que pode estar desatualizado.',
+  ].join('\n');
 
 /** The rules it works by. Stable, so that the engine keeps it read. */
 export const systemPrompt = (web: boolean, notes: Notes | undefined): string =>
@@ -325,9 +309,28 @@ export const systemPrompt = (web: boolean, notes: Notes | undefined): string =>
 const clock = (now: Date) =>
   `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-/** The conversation so far: the person's words and what came of them. */
-export const pastMessages = (history: readonly Exchange[]): Message[] =>
+/** An answer that only said that the phone was locked. */
+const SAID_LOCKED =
+  /(celular|telefone) (ainda )?est(á|ava) bloquead|desbloque\S* (o |seu |o seu )?(celular|telefone)|(precis\S*|tem que) desbloquear/i;
+
+/**
+ * The conversation so far: the person's words and what came of them. Locked,
+ * only what was said on the lock screen. Unlocked, an old "está bloqueado" is
+ * replaced, or the model would copy its own refusal.
+ */
+export const pastMessages = (
+  history: readonly Exchange[],
+  locked = false,
+): Message[] =>
   history
+    .filter(exchange => !locked || exchange.locked)
+    .map(exchange =>
+      !locked &&
+      (SAID_LOCKED.test(exchange.answer) ||
+        (exchange.locked && /bloque/i.test(exchange.answer)))
+        ? {...exchange, answer: '(Não fiz naquela hora. Agora eu posso.)'}
+        : exchange,
+    )
     .slice(-RECENT)
     .flatMap(({user, answer, action}) => [
       message('user', clip(user, 400)),
@@ -593,26 +596,55 @@ export const runLoop = async (options: LoopOptions): Promise<LoopOutcome> => {
   };
   const recipes =
     options.runRecipe !== undefined && recipeBook().receitas.length > 0;
-  const tools = toolsFor(web, recipes);
-  const names = tools.map(({function: {name}}) => name);
-  const params = paramsFor(options.settings, tools, options.stop);
-  const roomChars = Math.max(
-    4000,
-    Math.floor(
-      (options.contextTokens - Number(params.n_predict ?? ANSWER_TOKENS)) *
-        CHARS_PER_TOKEN,
-    ) - JSON.stringify(tools).length,
+  const isLocked = options.isLocked ?? (async () => false);
+  let locked = await isLocked();
+  let tools = locked ? lockedTools(web) : toolsFor(web, recipes);
+  let params = paramsFor(options.settings, tools, options.stop);
+  let toolsChars = JSON.stringify(tools).length;
+  const windowTokens = options.contextTokens;
+  const wanted = Number(params.n_predict ?? ANSWER_TOKENS);
+  /** Kept free for the answer; a small window keeps less, but never too little. */
+  const reserve = Math.min(
+    wanted,
+    Math.max(MIN_ANSWER_TOKENS, Math.floor(windowTokens * ANSWER_SHARE)),
   );
+  const tokensOf = (chars: number) =>
+    Math.ceil((chars + toolsChars) / CHARS_PER_TOKEN);
+  /** Room for the messages, in characters, once tools and answer fit. */
+  const room = () =>
+    Math.floor((windowTokens - reserve - MARGIN_TOKENS) * CHARS_PER_TOKEN) -
+    toolsChars;
 
   const now = new Date();
   const hint = habitHint(order, habits);
-  const head: Message[] = [
-    message('system', systemPrompt(web, notes)),
-    ...pastMessages(options.history),
+  const headNow = (): Message[] => [
+    message('system', locked ? lockedPrompt(web) : systemPrompt(web, notes)),
+    ...pastMessages(options.history, locked),
   ];
-  const opening = [`(${spokenDate(now)}, ${clock(now)})`, order, hint]
-    .filter(Boolean)
-    .join('\n');
+  let head = headNow();
+  const opening = () =>
+    [
+      `(${spokenDate(now)}, ${clock(now)}, celular ${locked ? 'bloqueado' : 'desbloqueado'})`,
+      order,
+      locked ? '' : hint,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  /** The person may lock or unlock the phone in the middle of an order. */
+  const checkLock = async () => {
+    const before = locked;
+    locked = await isLocked();
+    if (locked === before) {
+      return;
+    }
+    onLog?.(
+      locked ? 'O celular foi bloqueado.' : 'O celular foi desbloqueado.',
+    );
+    tools = locked ? lockedTools(web) : toolsFor(web, recipes);
+    params = paramsFor(options.settings, tools, options.stop);
+    toolsChars = JSON.stringify(tools).length;
+    head = headNow();
+  };
   /** Each turn of the model, with the results of its tools. */
   let turns: Message[][] = [];
   /** What was done, one line each: kept when old turns must go. */
@@ -644,10 +676,11 @@ export const runLoop = async (options: LoopOptions): Promise<LoopOutcome> => {
 
   /** The conversation for the next turn; the oldest turns go first. */
   const conversation = (): Message[] => {
+    const roomChars = room();
     const first = () =>
       message(
         'user',
-        summary ? `${opening}\n\n(O que você já fez: ${summary})` : opening,
+        summary ? `${opening()}\n\n(O que você já fez: ${summary})` : opening(),
       );
     while (
       turns.length > 1 &&
@@ -663,6 +696,23 @@ export const runLoop = async (options: LoopOptions): Promise<LoopOutcome> => {
     ) {
       // The oldest exchanges of the conversation go before this order does.
       heads = [heads[0]!, ...heads.slice(3)];
+    }
+    // Still too long: the newest replies are shortened, the longest first.
+    const last = turns.at(-1) ?? [];
+    let over = size([...heads, first(), ...turns.flat()]) - roomChars;
+    const long = last
+      .filter(m => m.role === 'tool')
+      .sort((x, y) => String(y.content).length - String(x.content).length);
+    for (const reply of long) {
+      if (over <= 0) {
+        break;
+      }
+      const length = String(reply.content).length;
+      const cut = Math.min(over, length - MIN_REPLY_CHARS);
+      if (cut > 0) {
+        reply.content = clip(String(reply.content), length - cut);
+        over -= cut;
+      }
     }
     return [...heads, first(), ...turns.flat()];
   };
@@ -963,13 +1013,30 @@ export const runLoop = async (options: LoopOptions): Promise<LoopOutcome> => {
     const startedAt = Date.now();
     options.onThink?.();
     try {
+      // The answer gets what is left, up to what the settings ask for.
+      const free = windowTokens - tokensOf(size(messages)) - MARGIN_TOKENS;
+      if (free < MIN_ANSWER_TOKENS) {
+        throw new ContextTooSmall(windowTokens);
+      }
       const result: CompletionResult = await engine.completion(
-        {...params, messages} as ApiCompletionParams,
+        {
+          ...params,
+          messages,
+          n_predict: Math.min(wanted, free),
+        } as ApiCompletionParams,
         data => {
-          if (signal.aborted || !data.content) {
+          if (signal.aborted) {
             return;
           }
-          raw += data.content;
+          // llama.rn sends everything written so far in `content`, not only
+          // the new piece; only a template it cannot parse leaves it out.
+          if (typeof data.content === 'string') {
+            raw = data.content;
+          } else if (data.token) {
+            raw += data.token;
+          } else {
+            return;
+          }
           if (!speakWhileWorking) {
             return;
           }
@@ -994,12 +1061,16 @@ export const runLoop = async (options: LoopOptions): Promise<LoopOutcome> => {
         }`,
       );
       return {result, content, spoken};
+    } catch (error) {
+      // Said in plain words, whoever noticed that it did not fit.
+      throw isContextFull(error) ? new ContextTooSmall(windowTokens) : error;
     } finally {
       signal.removeEventListener('abort', stopEngine);
     }
   };
 
   for (let turn = 1; !signal.aborted; turn++) {
+    await checkLock();
     const {result, content, spoken} = await complete(conversation());
     if (signal.aborted) {
       break;
@@ -1012,7 +1083,10 @@ export const runLoop = async (options: LoopOptions): Promise<LoopOutcome> => {
     const calls =
       native.length > 0
         ? native
-        : callsInText(content, names).map((c, i) => ({
+        : callsInText(
+            content,
+            tools.map(({function: {name}}) => name),
+          ).map((c, i) => ({
             ...c,
             id: `call_${turn}_${i}`,
           }));
@@ -1069,7 +1143,13 @@ export const runLoop = async (options: LoopOptions): Promise<LoopOutcome> => {
       const times = (seen.get(key) ?? 0) + 1;
       seen.set(key, times);
       const before = done.length;
-      let reply = await run(call);
+      let reply: string;
+      if (!LOCKED_TOOLS.has(call.name) && (await isLocked())) {
+        clean = false;
+        reply = LOCKED_REPLY;
+      } else {
+        reply = await run(call);
+      }
       if (done.length > before && times === 1) {
         progress = true;
       }
@@ -1118,6 +1198,7 @@ export const runLoop = async (options: LoopOptions): Promise<LoopOutcome> => {
     answer,
     acted,
     ...(done.length ? {action: done.slice(-6).join('; ')} : {}),
+    ...(locked ? {locked} : {}),
   };
 };
 
@@ -1131,18 +1212,23 @@ export const warmLoop = async (
     web: boolean;
     notes?: Notes;
     recipes: boolean;
+    locked?: boolean;
   },
 ): Promise<void> => {
+  const {web, locked = false} = options;
   const params = paramsFor(
     options.settings,
-    toolsFor(options.web, options.recipes),
+    locked ? lockedTools(web) : toolsFor(web, options.recipes),
     options.stop,
   );
   await engine.completion({
     ...params,
     messages: [
-      message('system', systemPrompt(options.web, options.notes)),
-      ...pastMessages(options.history),
+      message(
+        'system',
+        locked ? lockedPrompt(web) : systemPrompt(web, options.notes),
+      ),
+      ...pastMessages(options.history, locked),
       message('user', 'oi'),
     ],
     n_predict: 0,

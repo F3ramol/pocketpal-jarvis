@@ -119,6 +119,9 @@ export const AssistantBridge = {
     Native ? Native.waitForScreen(packageName, timeoutMs) : unavailable(),
 
   // --- Phone ---
+  /** Whether the lock screen is up at this moment; never keep the answer. */
+  isLocked: (): Promise<boolean> =>
+    Native ? Native.isLocked() : Promise.resolve(false),
   listApps: (): Promise<AppEntry[]> =>
     Native ? Native.listApps() : Promise.resolve([]),
   launchApp: (packageName: string): Promise<boolean> =>

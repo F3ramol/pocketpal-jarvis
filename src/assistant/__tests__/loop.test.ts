@@ -3,6 +3,7 @@ import {Notebook} from '../core/notebook';
 import type {AndroidAction} from '../core/protocol';
 import {
   callsInText,
+  ContextTooSmall,
   runLoop,
   spokenPart,
   type LoopOptions,
@@ -25,8 +26,11 @@ const engineOf = (script: Scripted[]) => {
       asked.push(JSON.parse(JSON.stringify(params)));
       const next = script.shift() ?? {content: 'Pronto.'};
       const content = next.content ?? '';
+      // As llama.rn does: the new piece in `token`, all so far in `content`.
+      let soFar = '';
       for (const part of content.match(/.{1,6}/gs) ?? []) {
-        onData({content: part});
+        soFar += part;
+        onData({token: part, content: soFar});
       }
       return {
         text: content,
@@ -301,6 +305,121 @@ describe('runLoop', () => {
     );
     await outcome;
     expect(notes.draft).toEqual(['preço 12 reais']);
+  });
+});
+
+describe('small windows', () => {
+  it('fits the default window of 2048, answer included', async () => {
+    const {outcome, asked} = run([{content: 'A vaca.'}], {
+      contextTokens: 2048,
+      settings: {enable_thinking: true, n_predict: 1024},
+    });
+    expect((await outcome).answer).toBe('A vaca.');
+    const {messages, tools, n_predict} = asked[0]!;
+    const chars =
+      JSON.stringify(messages).length + JSON.stringify(tools).length;
+    expect(chars / 2.8 + n_predict).toBeLessThan(2048);
+    expect(n_predict).toBeGreaterThanOrEqual(160);
+  });
+
+  it('says what to change when nothing fits', async () => {
+    const {outcome} = run([{content: 'Oi.'}], {contextTokens: 1024});
+    await expect(outcome).rejects.toThrow(ContextTooSmall);
+    await expect(outcome).rejects.toThrow('8192');
+  });
+});
+
+describe('locked phone', () => {
+  const toolNames = (params: any) =>
+    params.tools.map((t: any) => t.function.name);
+  const notes = new Notebook(
+    () => 'o cofre é 1234',
+    () => {},
+  );
+
+  it('only answers and searches, and tells nothing personal', async () => {
+    const {outcome, asked, act} = run(
+      [{calls: [['open_app', {app: 'YouTube'}]]}, {content: 'Desbloqueie.'}],
+      {
+        isLocked: async () => true,
+        notes,
+        history: [{user: 'segredo', answer: 'guardado'}],
+      },
+    );
+    expect(await outcome).toMatchObject({acted: false, locked: true});
+    expect(toolNames(asked[0])).toEqual([
+      'web_search',
+      'ask_person',
+      'calculate',
+    ]);
+    expect(act).not.toHaveBeenCalled();
+    expect(asked[1]!.messages.at(-1).content).toContain('bloqueado');
+    expect(JSON.stringify(asked)).not.toMatch(/1234|segredo/);
+  });
+
+  it('is free again as soon as the phone is unlocked', async () => {
+    let locked = true;
+    const {outcome, asked, done} = run(
+      [{calls: [['calculate', {expression: '1+1'}]]}, {calls: [['home', {}]]}],
+      {
+        isLocked: async () => locked,
+        askPerson: undefined,
+        onStep: () => {
+          locked = false;
+        },
+      },
+    );
+    expect((await outcome).locked).toBeUndefined();
+    expect(toolNames(asked[1])).toContain('tap');
+    expect(asked[1]!.messages[0].content).not.toContain('bloqueado');
+    expect(done).toContainEqual({acao: 'inicio'});
+  });
+
+  it('does not copy an old refusal once unlocked', async () => {
+    const {outcome, asked} = run([{content: 'Certo.'}], {
+      history: [
+        {
+          user: 'abre o Maps',
+          answer: 'O celular está bloqueado.',
+          locked: true,
+        },
+      ],
+    });
+    await outcome;
+    const sent = JSON.stringify(asked[0]!.messages);
+    expect(sent).toContain('abre o Maps');
+    expect(sent).not.toContain('está bloqueado');
+    // Having locked the screen on request is not a refusal.
+    const other = run([{content: 'Certo.'}], {
+      history: [{user: 'bloqueia a tela', answer: 'Tela bloqueada.'}],
+    });
+    await other.outcome;
+    expect(JSON.stringify(other.asked[0]!.messages)).toContain(
+      'Tela bloqueada.',
+    );
+  });
+
+  it('stops touching when the phone is locked halfway', async () => {
+    let locked = false;
+    const {outcome, done} = run(
+      [
+        {
+          calls: [
+            ['home', {}],
+            ['back', {}],
+          ],
+        },
+        {content: 'Parei.'},
+      ],
+      {
+        isLocked: async () => locked,
+        onTool: () => {
+          locked = done.length > 0;
+        },
+      },
+    );
+    await outcome;
+    expect(done).not.toContainEqual({acao: 'voltar'});
   });
 });
 

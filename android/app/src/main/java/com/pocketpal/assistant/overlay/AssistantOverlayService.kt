@@ -8,8 +8,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
@@ -29,6 +31,8 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
+import com.pocketpal.assistant.accessibility.AssistantAccessibilityService
+import com.pocketpal.assistant.bridge.PhoneLock
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -40,7 +44,19 @@ import kotlin.math.min
  */
 class AssistantOverlayService : Service() {
     private val main = Handler(Looper.getMainLooper())
-    private val windows by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+    /**
+     * Android hides the windows of ordinary apps behind the lock screen, but
+     * not those of an accessibility service. Null while the phone is unlocked.
+     */
+    private var lockHost: AssistantAccessibilityService? = null
+    private val windows: WindowManager
+        get() = (lockHost ?: this).getSystemService(WINDOW_SERVICE) as WindowManager
+    private val screenChanges = object : BroadcastReceiver() {
+        // The lock may come seconds after the screen goes off; nobody sees the
+        // bubble meanwhile, so it moves at once.
+        override fun onReceive(context: Context, intent: Intent) =
+            place(goingDark = intent.action == Intent.ACTION_SCREEN_OFF)
+    }
     private var bubble: OrbView? = null
     private var bubbleParams: LayoutParams? = null
     private var island: IslandView? = null
@@ -52,6 +68,15 @@ class AssistantOverlayService : Service() {
     private val hideIsland = Runnable { show(AssistantState.IDLE, "", "") }
     private val fadeBubble = Runnable {
         if (state == AssistantState.IDLE) bubble?.animate()?.alpha(0.55f)?.setDuration(500)?.start()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerReceiver(screenChanges, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        })
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -69,6 +94,7 @@ class AssistantOverlayService : Service() {
             return START_NOT_STICKY
         }
         if (bubble == null) {
+            place()
             showBubble()
             current = this
             AssistantJsTasks.emit(application, EVENT_CHANGED, true)
@@ -82,6 +108,7 @@ class AssistantOverlayService : Service() {
 
     override fun onDestroy() {
         current = null
+        unregisterReceiver(screenChanges)
         main.removeCallbacksAndMessages(null)
         bubble?.let(::detach)
         island?.let(::detach)
@@ -280,7 +307,7 @@ class AssistantOverlayService : Service() {
         }
         bubble = view
         bubbleParams = params
-        windows.addView(view, params)
+        attach(view, params)
         snapToEdge(animated = false)
         wakeBubble()
     }
@@ -350,20 +377,47 @@ class AssistantOverlayService : Service() {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = dp(6)
         }
-        windows.addView(view, params)
+        attach(view, params)
         view.animateIn()
         island = view
         return view
     }
 
+    /** Main thread. Puts the bubble and the island where they can be seen now. */
+    private fun place(goingDark: Boolean = false) {
+        val host = AssistantAccessibilityService.current?.takeIf { goingDark || PhoneLock.isLocked(this) }
+        if (host === lockHost) return
+        val shown = listOfNotNull(bubble, island)
+        shown.forEach(::detach)
+        lockHost = host
+        shown.forEach { attach(it, it.layoutParams as LayoutParams) }
+    }
+
+    private fun attach(view: View, params: LayoutParams) {
+        // The token belongs to the previous host; the new one fills in its own.
+        params.token = null
+        params.type = windowType()
+        try {
+            windows.addView(view, params)
+        } catch (e: WindowManager.BadTokenException) {
+            if (lockHost == null) throw e
+            Log.w(TAG, "Sem lugar na tela de bloqueio", e)
+            lockHost = null
+            attach(view, params)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun windowType(): Int = when {
+        lockHost != null -> LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> LayoutParams.TYPE_APPLICATION_OVERLAY
+        else -> LayoutParams.TYPE_PHONE
+    }
+
     private fun overlayParams(width: Int, height: Int): LayoutParams {
-        @Suppress("DEPRECATION")
-        val type =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) LayoutParams.TYPE_APPLICATION_OVERLAY
-            else LayoutParams.TYPE_PHONE
         // Not focusable: the app below keeps its keyboard and its focus.
         return LayoutParams(
-            width, height, type,
+            width, height, windowType(),
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         )
@@ -375,7 +429,7 @@ class AssistantOverlayService : Service() {
 
     private fun detach(view: View) {
         try {
-            windows.removeView(view)
+            windows.removeViewImmediate(view)
         } catch (_: IllegalArgumentException) {
             // Already gone.
         }
@@ -425,6 +479,12 @@ class AssistantOverlayService : Service() {
             service.main.post {
                 if (current === service) service.show(AssistantState.of(key), title, detail)
             }
+        }
+
+        /** The accessibility service came or went. */
+        fun placeAgain() {
+            val service = current ?: return
+            service.main.post { if (current === service) service.place() }
         }
 
         fun setLevel(level: Float) {

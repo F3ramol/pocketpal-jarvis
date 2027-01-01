@@ -39,12 +39,18 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
         }
     }
 
+    /** Touches the phone: refused on the lock screen, whatever the model asked. */
+    private fun unlocked(promise: Promise, code: String, block: () -> Any?) = run(promise, code) {
+        check(!PhoneLock.isLocked(ctx)) { "O celular está bloqueado." }
+        block()
+    }
+
     private fun onScreen(promise: Promise, block: (AssistantAccessibilityService) -> Any?) {
         val service = AssistantAccessibilityService.current
         if (service == null) {
             promise.reject("ACCESSIBILITY_OFF", "Ative o Jarvis em Acessibilidade para ele mexer na tela.")
         } else {
-            run(promise, "SCREEN") { block(service) }
+            unlocked(promise, "SCREEN") { block(service) }
         }
     }
 
@@ -165,6 +171,9 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
     // --- Phone ---
 
     @ReactMethod
+    fun isLocked(promise: Promise) = promise.resolve(PhoneLock.isLocked(ctx))
+
+    @ReactMethod
     fun listApps(promise: Promise) = run(promise, "APPS") {
         val apps = Arguments.createArray()
         phone.apps().forEach { (packageName, label) ->
@@ -177,22 +186,22 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
     }
 
     @ReactMethod
-    fun launchApp(packageName: String, promise: Promise) = run(promise, "LAUNCH") { phone.launch(packageName) }
+    fun launchApp(packageName: String, promise: Promise) = unlocked(promise, "LAUNCH") { phone.launch(packageName) }
 
     @ReactMethod
-    fun openUrl(url: String, promise: Promise) = run(promise, "URL") { phone.openUrl(url) }
+    fun openUrl(url: String, promise: Promise) = unlocked(promise, "URL") { phone.openUrl(url) }
 
     @ReactMethod
     fun openUrlIn(url: String, packageName: String?, promise: Promise) =
-        run(promise, "URL") { phone.openUrl(url, packageName) }
+        unlocked(promise, "URL") { phone.openUrl(url, packageName) }
 
     @ReactMethod
     fun playMusic(query: String, packageName: String, promise: Promise) =
-        run(promise, "MUSIC") { phone.playMusic(query, packageName) }
+        unlocked(promise, "MUSIC") { phone.playMusic(query, packageName) }
 
     @ReactMethod
     fun systemCommand(name: String, value: String?, promise: Promise) =
-        run(promise, "SYSTEM") { ActionResult.of(phone.run(name, value)).toMap() }
+        unlocked(promise, "SYSTEM") { ActionResult.of(phone.run(name, value)).toMap() }
 
     // Required by NativeEventEmitter.
     @ReactMethod fun addListener(eventName: String) = Unit

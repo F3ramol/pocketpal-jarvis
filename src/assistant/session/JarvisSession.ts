@@ -13,7 +13,7 @@ import {jarvisSettings} from '../settings/jarvisSettings';
 
 import {loadExchanges, saveExchange, startNewChat, trimExchanges} from './chat';
 import {describeCost} from './cost';
-import {runLoop, type Exchange, type HabitBook} from './loop';
+import {ContextTooSmall, runLoop, type Exchange, type HabitBook} from './loop';
 import {listen, type Listening} from './microphone';
 import {
   chatSettings,
@@ -402,7 +402,8 @@ export class JarvisSession {
       }
     }, 1000);
     try {
-      const {answer, action} = await runLoop({
+      const {answer, action, locked} = await runLoop({
+        isLocked: AssistantBridge.isLocked,
         engine: lease.engine,
         signal: lease.signal,
         order: heard,
@@ -466,6 +467,7 @@ export class JarvisSession {
         heard,
         answer || (this.interrupted ? 'Parei no meio.' : 'Feito.'),
         action,
+        locked,
       );
     } catch (error) {
       out.segment?.end();
@@ -473,6 +475,14 @@ export class JarvisSession {
         return '';
       }
       if (this.abort.signal.aborted) {
+        return null;
+      }
+      if (error instanceof ContextTooSmall) {
+        // Said aloud, once, with what to change: a confusing error helps nobody.
+        log.push(error.message);
+        await this.voiceChain;
+        this.island('error', 'Contexto pequeno demais', error.message);
+        await this.say(error.message, voice);
         return null;
       }
       throw error;
@@ -497,8 +507,18 @@ export class JarvisSession {
     }
   }
 
-  private remember(user: string, answer: string, action?: string): string {
-    const exchange: Exchange = {user, answer, ...(action ? {action} : {})};
+  private remember(
+    user: string,
+    answer: string,
+    action?: string,
+    locked?: boolean,
+  ): string {
+    const exchange: Exchange = {
+      user,
+      answer,
+      ...(action ? {action} : {}),
+      ...(locked ? {locked} : {}),
+    };
     this.history = trimExchanges([...this.history, exchange]);
     saveExchange(exchange);
     return answer;

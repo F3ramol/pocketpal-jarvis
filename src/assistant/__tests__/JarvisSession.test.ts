@@ -4,7 +4,7 @@ import {AssistantBridge} from '../native/AssistantBridge';
 import {jarvisRuntime} from '../runtime';
 import {loadExchanges, saveExchange} from '../session/chat';
 import {JarvisSession} from '../session/JarvisSession';
-import {runLoop} from '../session/loop';
+import {ContextTooSmall, runLoop} from '../session/loop';
 import {listen} from '../session/microphone';
 import {transcribe} from '../session/recognizer';
 import {openSpeaker} from '../session/voice';
@@ -15,6 +15,7 @@ jest.mock('../../utils/asrMicPermission', () => ({
 jest.mock('../native/AssistantBridge', () => ({
   AssistantBridge: {
     setIsland: jest.fn(),
+    isLocked: jest.fn(async () => false),
     setLevel: jest.fn(),
     prepareMicrophone: jest.fn(async () => true),
     openPocketPal: jest.fn(async () => true),
@@ -35,7 +36,10 @@ jest.mock('../session/chat', () => ({
   trimExchanges: (history: unknown[]) => history,
 }));
 jest.mock('../recipes/runRecipe', () => ({runRecipe: jest.fn()}));
-jest.mock('../session/loop', () => ({runLoop: jest.fn()}));
+jest.mock('../session/loop', () => ({
+  runLoop: jest.fn(),
+  ContextTooSmall: class extends Error {},
+}));
 jest.mock('../session/microphone', () => ({listen: jest.fn()}));
 jest.mock('../session/recognizer', () => ({
   transcribe: jest.fn(),
@@ -254,6 +258,15 @@ describe('JarvisSession', () => {
       answer: 'Parei no meio.',
       action: 'toquei em Esportes',
     });
+  });
+
+  it('says aloud that the context is too small', async () => {
+    hears('oi');
+    const error = new ContextTooSmall(2048);
+    error.message = 'Aumente para 8192.';
+    loop.mockRejectedValueOnce(error);
+    await new JarvisSession().start();
+    expect(spoken).toEqual(['Aumente para 8192.']);
   });
 
   it('stops everything on the X', async () => {

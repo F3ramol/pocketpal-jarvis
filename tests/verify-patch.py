@@ -68,6 +68,7 @@ checks = {
     'every gesture reaches the screen': all(f'fun {name}(' in module and f'fun {name}(' in access for name in ('tap', 'longPress', 'swipe', 'typeText', 'scroll')),
     'a click that did nothing is touched again': 'private fun press(' in access and 'touchAt(item.node)' in access,
     'one model, one free loop, no task splitting': (root / 'src/assistant/session/loop.ts').exists() and not any((root / p).exists() for p in ('src/assistant/session/cycle.ts', 'src/assistant/session/strong.ts', 'src/assistant/recipes/tasks.ts', 'src/assistant/session/stages.ts')),
+    'nothing touches a locked phone': all(f'unlocked(promise, "{c}")' in module for c in ('SCREEN', 'LAUNCH', 'URL', 'MUSIC', 'SYSTEM')) and 'TYPE_ACCESSIBILITY_OVERLAY' in overlay,
     'v2 patch runs after the first one': 'patch_v2.py' in script,
     'plain JSON calls work in the written chat': 'parseTextTalentCall' in script,
     'settings card integrated': 'AssistantSettingsCard' in script,
