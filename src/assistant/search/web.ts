@@ -1,5 +1,6 @@
 import {hfUserAgent} from '../../utils/hfUserAgent';
 import {fetchJson, fetchText} from '../../services/search/providers/http';
+import {lang} from '../core/lang';
 import {normalize} from '../core/text';
 
 /** Searching is code's work: it opens no app and the model reads only lines. */
@@ -26,7 +27,7 @@ const wikipedia = async (
   signal: AbortSignal,
 ): Promise<Source[]> => {
   const data = await fetchJson<WikipediaResponse>(
-    `https://pt.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=4&prop=extracts&exintro=1&explaintext=1&exlimit=max&gsrsearch=${encodeURIComponent(query)}`,
+    `https://${lang()}.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=4&prop=extracts&exintro=1&explaintext=1&exlimit=max&gsrsearch=${encodeURIComponent(query)}`,
     {
       method: 'GET', // Wikipedia turns away programs that do not say what they are.
       headers: {Accept: 'application/json', 'User-Agent': hfUserAgent()},
@@ -37,7 +38,7 @@ const wikipedia = async (
     .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
     .map(({title, extract}) => ({
       title,
-      url: `https://pt.wikipedia.org/wiki/${encodeURIComponent(title)}`,
+      url: `https://${lang()}.wikipedia.org/wiki/${encodeURIComponent(title)}`,
       text: extract ?? '',
     }));
 };

@@ -15,22 +15,33 @@ import type {Voice} from '../../services/tts';
 import {asrStore, ttsStore} from '../../store';
 import {L10nContext} from '../../utils';
 import {asrTierLabel} from '../../utils/asrTierLabel';
+import {tr} from '../core/lang';
 import {
   distinctVoices,
+  languageVoices,
   playSample,
-  portugueseVoices,
-  speaksPortuguese,
+  speaksLanguage,
   voiceKey,
 } from '../session/voice';
 
 import {jarvisSettings} from './jarvisSettings';
 import {Block, Hint, Panel, Picker, styles, Toggle, useTask} from './ui';
 
-const TIER_HINT: Record<AsrTier, string> = {
-  base: 'O mais rápido, mas o que mais erra em português.',
-  small: 'Recomendado para o Jarvis: entende bem melhor.',
-  'large-turbo': 'Muito lento na maioria dos celulares.',
-};
+const tierHint = (tier: AsrTier): string =>
+  ({
+    base: tr(
+      'O mais rápido, mas o que mais erra.',
+      'The fastest, but the one that makes the most mistakes.',
+    ),
+    small: tr(
+      'Recomendado: entende bem melhor.',
+      'Recommended: understands much better.',
+    ),
+    'large-turbo': tr(
+      'Muito lento na maioria dos celulares.',
+      'Very slow on most phones.',
+    ),
+  })[tier];
 
 const TierRow = observer(({tier}: {tier: AsrTier}) => {
   const l10n = useContext(L10nContext);
@@ -42,17 +53,17 @@ const TierRow = observer(({tier}: {tier: AsrTier}) => {
     state !== 'error'
       ? null
       : asrStore.downloadError[tier] === ASR_INSUFFICIENT_STORAGE
-        ? 'Falta espaço no celular.'
-        : 'O download falhou.';
+        ? tr('Falta espaço no celular.', 'Not enough space on the phone.')
+        : tr('O download falhou.', 'The download failed.');
   return (
     <View style={styles.row}>
       <View style={styles.grow}>
         <Text variant="bodyMedium">
           {name}
-          {inUse ? ' · em uso' : ''}
+          {inUse ? tr(' · em uso', ' · in use') : ''}
         </Text>
         <Hint>
-          {problem ?? TIER_HINT[tier]} {megabytes} MB
+          {problem ?? tierHint(tier)} {megabytes} MB
         </Hint>
       </View>
       {state === 'ready' ? (
@@ -61,17 +72,17 @@ const TierRow = observer(({tier}: {tier: AsrTier}) => {
             <Button
               compact
               mode="outlined"
-              accessibilityLabel={`Usar ${name}`}
+              accessibilityLabel={tr(`Usar ${name}`, `Use ${name}`)}
               onPress={() => asrStore.selectTier(tier)}>
-              Usar
+              {tr('Usar', 'Use')}
             </Button>
           )}
           <Button
             compact
             mode="text"
-            accessibilityLabel={`Apagar ${name}`}
+            accessibilityLabel={tr(`Apagar ${name}`, `Delete ${name}`)}
             onPress={() => asrStore.deleteModel(tier)}>
-            Apagar
+            {tr('Apagar', 'Delete')}
           </Button>
         </>
       ) : (
@@ -79,31 +90,34 @@ const TierRow = observer(({tier}: {tier: AsrTier}) => {
           compact
           mode="outlined"
           disabled={state === 'downloading'}
-          accessibilityLabel={`Baixar ${name}`}
+          accessibilityLabel={tr(`Baixar ${name}`, `Download ${name}`)}
           onPress={() => asrStore.downloadModel(tier)}>
           {state === 'downloading'
             ? `${Math.round(asrStore.downloadProgress[tier] * 100)}%`
-            : 'Baixar'}
+            : tr('Baixar', 'Download')}
         </Button>
       )}
     </View>
   );
 });
 
-/** How Jarvis hears and how it sounds. */
+const speed = (rate: number) =>
+  tr(`${String(rate).replace('.', ',')}x`, `${rate}x`);
+
+/** The voice it answers with, and how fast: the simple tab. */
 export const VoicePanel = observer(() => {
-  const l10n = useContext(L10nContext);
   const [voices, setVoices] = useState<Voice[]>([]);
   const {run, message} = useTask();
+  const language = jarvisSettings.language;
   useEffect(() => {
-    portugueseVoices()
+    languageVoices(true)
       .then(found => setVoices(distinctVoices(found)))
-      .catch(() => {});
-  }, []);
+      .catch(() => setVoices([]));
+  }, [language]);
 
   const fromApp = jarvisSettings.voiceSource === 'app';
   const appVoice = ttsStore.currentVoice;
-  const appVoiceFits = !!appVoice && speaksPortuguese(appVoice);
+  const appVoiceFits = !!appVoice && speaksLanguage(appVoice);
   const chosen =
     voices.find(
       voice =>
@@ -111,65 +125,66 @@ export const VoicePanel = observer(() => {
         voiceKey(voice.id) === voiceKey(jarvisSettings.voiceId),
     ) ?? voices[0];
   const label = (voice: Voice) =>
-    voice.requiresNetwork ? `${voice.name} (usa internet)` : voice.name;
-  const summary = [
-    asrStore.isSelectedTierReady
-      ? `Ouve com ${asrTierLabel(asrStore.selectedTier, l10n)}`
-      : 'Falta baixar o reconhecimento de voz',
-    `fala a ${String(jarvisSettings.speechRate).replace('.', ',')}x`,
-  ].join(', ');
+    voice.requiresNetwork
+      ? tr(`${voice.name} (usa internet)`, `${voice.name} (uses internet)`)
+      : voice.name;
 
   return (
-    <Panel title="Ouvir e falar" summary={summary} collapsible>
-      <Block
-        title="Como ele entende você"
-        hint="Funciona sem internet. Só um fica em uso; pode apagar os outros.">
-        {ASR_TIER_ORDER.map(tier => (
-          <TierRow key={tier} tier={tier} />
-        ))}
-      </Block>
-      <Block
-        title="Palavras difíceis"
-        hint="Nomes de apps e pessoas que ele costuma errar, separados por vírgula.">
-        <TextInput
-          mode="outlined"
-          accessibilityLabel="Palavras difíceis"
-          placeholder="Obsidian, Home Assistant, Kubernetes"
-          defaultValue={jarvisSettings.customWords}
-          onChangeText={jarvisSettings.setCustomWords}
-        />
-      </Block>
-      <Block title="A voz dele">
+    <Panel
+      title={tr('Voz', 'Voice')}
+      summary={tr(
+        `${fromApp ? 'Voz baixada' : 'Voz do celular'}, ${speed(jarvisSettings.speechRate)}`,
+        `${fromApp ? 'Downloaded voice' : 'Phone voice'}, ${speed(jarvisSettings.speechRate)}`,
+      )}
+      collapsible>
+      <Block title={tr('De onde vem a voz', 'Where the voice comes from')}>
         <SegmentedButtons
           value={jarvisSettings.voiceSource}
           onValueChange={value =>
             jarvisSettings.setVoiceSource(value === 'app' ? 'app' : 'system')
           }
           buttons={[
-            {value: 'system', label: 'Do celular'},
-            {value: 'app', label: 'Baixada'},
+            {value: 'system', label: tr('Do celular', 'Phone')},
+            {value: 'app', label: tr('Baixada', 'Downloaded')},
           ]}
         />
         <Hint>
           {fromApp
-            ? 'Vozes baixadas no PocketPal. Demoram mais para começar a falar.'
-            : 'Vozes do próprio Android. Começam a falar mais rápido.'}
+            ? tr(
+                'Vozes baixadas no app, mais naturais. Demoram mais para começar a falar.',
+                'Voices downloaded in the app, more natural. They take longer to start talking.',
+              )
+            : tr(
+                'Vozes do próprio Android. Começam a falar mais rápido.',
+                'Android’s own voices. They start talking faster.',
+              )}
         </Hint>
         {fromApp ? (
           <>
             {appVoiceFits ? null : (
               <Hint>
-                Nenhuma voz em português escolhida: por enquanto ele usa a do
-                Android. A Supertonic fala português.
+                {tr(
+                  'Nenhuma voz baixada neste idioma: por enquanto ele usa a do Android. A Supertonic fala português e inglês.',
+                  'No downloaded voice in this language: for now it uses Android’s. Supertonic speaks English and Portuguese.',
+                )}
               </Hint>
             )}
             <Button mode="outlined" onPress={() => ttsStore.openSetupSheet()}>
-              {appVoiceFits ? `${appVoice.name} · trocar` : 'Escolher uma voz'}
+              {appVoiceFits
+                ? tr(`${appVoice.name} · trocar`, `${appVoice.name} · change`)
+                : tr('Escolher uma voz', 'Choose a voice')}
             </Button>
           </>
+        ) : voices.length === 0 ? (
+          <Hint>
+            {tr(
+              'O Android não tem voz em português. Instale “Português (Brasil)” em Configurações › Acessibilidade › Conversão de texto em voz.',
+              'Android has no English voice. Install “English (United States)” in Settings › Accessibility › Text-to-speech.',
+            )}
+          </Hint>
         ) : (
           <Picker
-            title="Voz"
+            title={tr('Voz', 'Voice')}
             options={voices.map(voice => ({id: voice.id, label: label(voice)}))}
             value={chosen?.id ?? ''}
             onChange={id =>
@@ -180,27 +195,85 @@ export const VoicePanel = observer(() => {
             }
           />
         )}
-        <InputSlider
-          label="Velocidade"
-          labelVariant="titleSmall"
-          value={jarvisSettings.speechRate}
-          onValueChange={jarvisSettings.setSpeechRate}
-          min={0.5}
-          max={2}
-          step={0.05}
-          precision={2}
-          unit="x"
+      </Block>
+      <InputSlider
+        label={tr('Velocidade', 'Speed')}
+        labelVariant="titleSmall"
+        value={jarvisSettings.speechRate}
+        onValueChange={jarvisSettings.setSpeechRate}
+        min={0.5}
+        max={2}
+        step={0.05}
+        precision={2}
+        unit="x"
+      />
+      <Button mode="outlined" icon="play" onPress={run(playSample)}>
+        {tr('Ouvir um exemplo', 'Hear a sample')}
+      </Button>
+      {message}
+    </Panel>
+  );
+});
+
+/** How it hears, and when it talks: the advanced tab. */
+export const HearingPanel = observer(() => {
+  const l10n = useContext(L10nContext);
+  return (
+    <Panel
+      title={tr('Ouvir', 'Hearing')}
+      summary={
+        asrStore.isSelectedTierReady
+          ? tr(
+              `Ouve com ${asrTierLabel(asrStore.selectedTier, l10n)}`,
+              `Hears with ${asrTierLabel(asrStore.selectedTier, l10n)}`,
+            )
+          : tr(
+              'Falta baixar o reconhecimento de voz',
+              'Speech recognition not downloaded yet',
+            )
+      }
+      collapsible>
+      <Block
+        title={tr('Reconhecimento de voz', 'Speech recognition')}
+        hint={tr(
+          'Transforma sua fala em texto sem internet. Só um fica em uso; pode apagar os outros.',
+          'Turns your speech into text without internet. Only one is in use; you can delete the others.',
+        )}>
+        {ASR_TIER_ORDER.map(tier => (
+          <TierRow key={tier} tier={tier} />
+        ))}
+      </Block>
+      <Block
+        title={tr('Palavras difíceis', 'Hard words')}
+        hint={tr(
+          'Nomes de apps e pessoas que ele costuma errar, separados por vírgula.',
+          'Names of apps and people it often gets wrong, separated by commas.',
+        )}>
+        <TextInput
+          mode="outlined"
+          accessibilityLabel={tr('Palavras difíceis', 'Hard words')}
+          placeholder="Obsidian, Home Assistant, Kubernetes"
+          defaultValue={jarvisSettings.customWords}
+          onChangeText={jarvisSettings.setCustomWords}
         />
-        <Button mode="outlined" icon="play" onPress={run(playSample)}>
-          Ouvir um exemplo
-        </Button>
-        {message}
       </Block>
       <Toggle
-        title="Falar enquanto trabalha"
-        hint="Fala o que o modelo diz enquanto trabalha, sem parar o trabalho. Desligado, só a resposta final é falada."
+        title={tr('Falar enquanto trabalha', 'Talk while working')}
+        hint={tr(
+          'Fala o que o modelo diz enquanto trabalha, sem parar o trabalho. Desligado, só a resposta final é falada.',
+          'Says what the model writes while it works, without stopping the work. Off, only the final answer is spoken.',
+        )}
         value={jarvisSettings.narrates}
         onChange={jarvisSettings.setNarrates}
+      />
+      <Toggle
+        title={tr('Continuar escutando', 'Keep listening')}
+        hint={tr(
+          'Depois de cada resposta ele já ouve de novo, sem tocar na bolinha.',
+          'After each answer it listens again, without tapping the bubble.',
+        )}
+        value={jarvisSettings.continuous}
+        onChange={jarvisSettings.setContinuous}
       />
     </Panel>
   );

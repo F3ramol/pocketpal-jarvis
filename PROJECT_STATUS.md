@@ -1,5 +1,9 @@
 # Estado do projeto
 
+## v10: OAIJP, início guiado e inglês
+
+Verificado por testes automáticos: o início guiado inteiro (idioma, memória do celular e "suficiente/insuficiente", Wikipédia com tamanho e espaço, download pedido ao Android, permissões com motivo, fim), a leitura da lista da Kiwix e a lista conhecida sem internet, as abas Simples e Avançado, o Sobre, a troca para inglês e os comandos rápidos em inglês. O script de patch aplica o nome, tira os Pals e põe as abas no app original sem erro de tipos. O Kotlin compila. Ainda não verificado num celular: o download de 6,6 GB pelo Android, o visual novo (sombras e brilho), a ilha e a voz em inglês.
+
 ## v9.4: a Wikipédia na pasta do Jarvis
 
 Corrige o "permission denied" ao abrir um `.zim` escolhido no Download. Verificado por testes automáticos: o cartão mostra a pasta e acha o arquivo nela. O Kotlin compila. Ainda não verificado num celular: abrir o arquivo pela pasta `Android/media/com.pocketpalai.jarvis`.

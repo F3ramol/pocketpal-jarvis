@@ -1,10 +1,10 @@
 import React from 'react';
-import {PermissionsAndroid, Platform} from 'react-native';
+import {Linking, PermissionsAndroid, Platform} from 'react-native';
 
 import {runInAction} from 'mobx';
 
 import {fireEvent, render, waitFor} from '../../../jest/test-utils';
-import {asrStore, modelStore} from '../../store';
+import {asrStore, modelStore, uiStore} from '../../store';
 import {isMicGranted} from '../../utils/asrMicPermission';
 import {AssistantBridge} from '../native/AssistantBridge';
 import {updateRecipes} from '../recipes/update';
@@ -38,6 +38,16 @@ jest.mock('../native/AssistantBridge', () => ({
       folder: 'Android/media/com.pocketpalai.jarvis',
     })),
     getStatus: jest.fn(),
+    setLanguage: jest.fn(async () => {}),
+    wikiDownload: jest.fn(async () => {}),
+    wikiDownloadCancel: jest.fn(async () => {}),
+    wikiDownloadProgress: jest.fn(async () => ({
+      state: 'none',
+      done: 0,
+      total: 0,
+      reason: 0,
+      name: '',
+    })),
     startFloatingButton: jest.fn(async () => {}),
     stopFloatingButton: jest.fn(async () => {}),
     openOverlayPermissionSettings: jest.fn(async () => {}),
@@ -61,9 +71,10 @@ jest.mock('../session/voice', () => {
   return {
     distinctVoices: distinct,
     voiceKey,
-    speaksPortuguese: () => true,
+    speaksLanguage: () => true,
     playSample: jest.fn(async () => {}),
-    portugueseVoices: jest.fn(async () => [
+    systemVoice: jest.fn(async () => null),
+    languageVoices: jest.fn(async () => [
       voice('pt-br-x-afs-local', 'Voz 1'),
       voice('pt-br-x-ptd-local', 'Voz 2'),
       voice('pt-br-x-afs-network', 'Voz 1', true),
@@ -87,6 +98,12 @@ describe('Jarvis settings', () => {
   const os = Platform.OS;
   beforeEach(() => {
     jest.clearAllMocks();
+    // No internet in tests: the list falls back to the known Wikipedias.
+    global.fetch = jest.fn(async () => {
+      throw new Error('offline');
+    }) as never;
+    jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    Object.assign(uiStore, {setLanguage: jest.fn()});
     Platform.OS = 'android';
     jest.mocked(isMicGranted).mockResolvedValue(true);
     bridge.getStatus.mockResolvedValue(allOn);
@@ -98,6 +115,7 @@ describe('Jarvis settings', () => {
     });
     jarvisSettings.setModelId(null);
     jarvisSettings.setVoiceId(null);
+    jarvisSettings.setSettingsTab('simple');
   });
   afterEach(() => {
     Platform.OS = os;
@@ -129,7 +147,7 @@ describe('Jarvis settings', () => {
       expect(asrStore.downloadModel).toHaveBeenCalledWith('small'),
     );
 
-    fireEvent.press(screen.getByText(/Já configurado \(3\)/));
+    fireEvent.press(screen.getByText(/Já configurado \(4\)/));
     fireEvent.press(screen.getByLabelText('Bateria sem restrições: Rever'));
     await waitFor(() => expect(bridge.openBatterySettings).toHaveBeenCalled());
   });
@@ -157,17 +175,18 @@ describe('Jarvis settings', () => {
     expect(
       (await screen.findAllByText(/fora da pasta dele/)).length,
     ).toBeGreaterThan(0);
+    fireEvent.press(screen.getByText(/Baixar outra língua/));
     expect(
-      screen.getByText(/Android\/media\/com\.pocketpalai\.jarvis/),
+      await screen.findByText(/Android\/media\/com\.pocketpalai\.jarvis/),
     ).toBeTruthy();
-    fireEvent.press(screen.getByText('Procurar na pasta do Jarvis'));
-    await screen.findByText('Pronto. O Jarvis já pode pesquisar nela.');
+    fireEvent.press(screen.getByText('Procurar o arquivo de novo'));
+    await screen.findByText('Pronto. O assistente já pode pesquisar nela.');
     expect(AssistantBridge.wikiUseFolder).toHaveBeenCalled();
   });
 
   it('lists each voice once and plays the one picked', async () => {
     const screen = render(<AssistantSettingsCard />);
-    fireEvent.press(await screen.findByText('Ouvir e falar'));
+    fireEvent.press(await screen.findByText('Voz'));
     fireEvent.press(await screen.findByLabelText('Voz: Voz 1. Trocar'));
     expect(screen.queryByText(/usa internet/)).toBeNull();
     fireEvent.press(screen.getByText('Voz 2'));
@@ -177,13 +196,34 @@ describe('Jarvis settings', () => {
 
   it('picks a model from a list instead of going around', async () => {
     const screen = render(<AssistantSettingsCard />);
-    fireEvent.press(await screen.findByText('Pensar e lembrar'));
+    fireEvent.press(await screen.findByText('IA e internet'));
     fireEvent.press(screen.getByLabelText('Modelo: O mesmo do chat. Trocar'));
     expect(screen.getByText('Modelo A')).toBeTruthy();
     fireEvent.press(screen.getByText('Modelo B'));
     expect(jarvisSettings.modelId).toBe('b');
     // There is one model only: nothing else to choose.
     expect(screen.queryByText(/poderoso/)).toBeNull();
+  });
+
+  it('turns the internet off in one place', async () => {
+    const screen = render(<AssistantSettingsCard />);
+    fireEvent.press(await screen.findByText('IA e internet'));
+    fireEvent(screen.getByLabelText('Modo offline'), 'valueChange', true);
+    expect(jarvisSettings.offline).toBe(true);
+    await expect(updateRecipes()).rejects.toThrow('offline');
+    jarvisSettings.setOffline(false);
+    // Only one offline switch in the whole card.
+    fireEvent.press(screen.getByText('Avançado'));
+    fireEvent.press(await screen.findByText('Velocidade e atalhos'));
+    expect(screen.queryByLabelText('Modo offline')).toBeNull();
+  });
+
+  it('keeps the rare things in Advanced, with About', async () => {
+    const screen = render(<AssistantSettingsCard />);
+    await screen.findByText('IA e internet');
+    expect(screen.queryByText('Pensar e lembrar')).toBeNull();
+    fireEvent.press(screen.getByText('Avançado'));
+    fireEvent.press(await screen.findByText('Pensar e lembrar'));
     fireEvent(
       screen.getByLabelText('Pensar antes de agir'),
       'valueChange',
@@ -191,17 +231,23 @@ describe('Jarvis settings', () => {
     );
     expect(jarvisSettings.thinks).toBe(false);
     jarvisSettings.setThinks(true);
+    fireEvent.press(screen.getByText('Sobre'));
+    expect(screen.getByText(/baseado no PocketPal AI/)).toBeTruthy();
+    fireEvent.press(screen.getByText('github.com/a-ghorbani/pocketpal-ai'));
+    expect(Linking.openURL).toHaveBeenCalledWith(
+      'https://github.com/a-ghorbani/pocketpal-ai',
+    );
   });
 
-  it('turns the internet off in one place', async () => {
+  it('switches everything to English', async () => {
     const screen = render(<AssistantSettingsCard />);
-    fireEvent.press(
-      await screen.findByText('Modo offline, velocidade e atalhos'),
-    );
-    fireEvent(screen.getByLabelText('Modo offline'), 'valueChange', true);
-    expect(jarvisSettings.offline).toBe(true);
-    await expect(updateRecipes()).rejects.toThrow('offline');
-    jarvisSettings.setOffline(false);
+    fireEvent.press(await screen.findByText('English'));
+    expect(await screen.findByText('Simple')).toBeTruthy();
+    expect(screen.getByText('AI and internet')).toBeTruthy();
+    expect(AssistantBridge.setLanguage).toHaveBeenCalledWith('en');
+    expect(uiStore.setLanguage).toHaveBeenCalledWith('en');
+    fireEvent.press(screen.getByText('Português'));
+    expect(await screen.findByText('Simples')).toBeTruthy();
   });
 
   it('keeps a voice that exists only online', () => {

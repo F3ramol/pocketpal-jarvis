@@ -4,43 +4,49 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import {observer} from 'mobx-react';
 import {Button} from 'react-native-paper';
 
+import {tr} from '../core/lang';
 import {recipeBook} from '../recipes/recipes';
 import {updateRecipes} from '../recipes/update';
 
 import {jarvisSettings} from './jarvisSettings';
 import {Block, Hint, More, Panel, styles, Toggle, useTask} from './ui';
 
-/** Speed, and what is seldom touched. */
+/** Speed, the last request and shortcuts: the advanced tab. */
 export const MorePanel = observer(() => {
   const recipes = useTask();
   const cost = useTask();
   return (
     <Panel
-      title="Modo offline, velocidade e atalhos"
-      summary={`${jarvisSettings.offline ? 'Offline' : 'Usando a internet'}, memória, tempo do último pedido e atalhos`}
+      title={tr('Velocidade e atalhos', 'Speed and shortcuts')}
+      summary={tr(
+        'Memória, tempo do último pedido e atalhos',
+        'Memory, last request time and shortcuts',
+      )}
       collapsible>
       <Toggle
-        title="Modo offline"
-        hint="Ligado, o Jarvis não usa a internet para nada: em vez de pesquisar, responde com o que o modelo sabe, e isso pode estar errado ou velho. Desligado, ele pesquisa no You.com ou na Wikipédia, e só as palavras da busca saem do celular. Os outros aplicativos continuam com a internet deles."
-        value={jarvisSettings.offline}
-        onChange={jarvisSettings.setOffline}
-      />
-      <Toggle
-        title="Deixar tudo carregado"
-        hint="Responde mais rápido, mas ocupa memória enquanto a bolinha estiver ligada. Vale no lugar de “Descarregar/Carregar Automaticamente”."
+        title={tr('Deixar o modelo carregado', 'Keep the model loaded')}
+        hint={tr(
+          'Responde mais rápido, mas ocupa memória RAM enquanto a bolinha estiver ligada. Tem prioridade sobre “Descarregar/Carregar automaticamente” das opções do chat.',
+          'Answers faster, but uses RAM while the bubble is on. It takes priority over the chat’s “Auto offload/load”.',
+        )}
         value={jarvisSettings.keepLoaded}
         onChange={jarvisSettings.setKeepLoaded}
       />
-      <Block title="Tempo do último pedido">
+      <Block title={tr('Tempo do último pedido', 'Last request time')}>
         <Hint>
           {jarvisSettings.lastCost ||
-            'Aparece aqui depois de um pedido que o modelo pensou.'}
+            tr(
+              'Aparece aqui depois de um pedido que o modelo pensou.',
+              'Shows here after a request the model thought about.',
+            )}
         </Hint>
         {jarvisSettings.lastLog ? (
-          <More title="O que ele pensou e fez">
+          <More title={tr('O que ele pensou e fez', 'What it thought and did')}>
             <Hint>
-              Fica só no celular. Mostra também o que ele ouviu e o que estava
-              na tela: confira antes de copiar para alguém.
+              {tr(
+                'Fica só no celular. Mostra também o que ele ouviu e o que estava na tela: confira antes de copiar para alguém.',
+                'It stays on the phone. It also shows what it heard and what was on the screen: check before copying it to anyone.',
+              )}
             </Hint>
             <Hint>{jarvisSettings.lastLog}</Hint>
           </More>
@@ -56,27 +62,40 @@ export const MorePanel = observer(() => {
                   .filter(Boolean)
                   .join('\n\n'),
               );
-              return 'Copiado, com o passo a passo.';
+              return tr(
+                'Copiado, com o passo a passo.',
+                'Copied, with the steps.',
+              );
             })}>
-            Copiar
+            {tr('Copiar', 'Copy')}
           </Button>
         ) : null}
         {cost.message}
       </Block>
       <Block
-        title="Atalhos"
-        hint={`O modelo pode usar quando quiser, em vez de mexer na tela: ${recipeBook()
-          .receitas.map(recipe => recipe.descricao)
-          .join(', ')}.`}>
+        title={tr('Atalhos', 'Shortcuts')}
+        hint={
+          tr(
+            'O modelo pode usar quando quiser, em vez de mexer na tela: ',
+            'The model may use them instead of working the screen: ',
+          ) +
+          recipeBook()
+            .receitas.map(recipe => recipe.descricao)
+            .join(', ') +
+          '.'
+        }>
         <Button
           mode="outlined"
           disabled={jarvisSettings.offline}
           onPress={recipes.run(async () =>
             (await updateRecipes())
-              ? 'Atalhos atualizados.'
-              : 'Você já tem as mais novas.',
+              ? tr('Atalhos atualizados.', 'Shortcuts updated.')
+              : tr(
+                  'Você já tem os mais novos.',
+                  'You already have the newest.',
+                ),
           )}>
-          Buscar atalhos novos
+          {tr('Buscar atalhos novos', 'Get new shortcuts')}
         </Button>
         {recipes.message}
       </Block>

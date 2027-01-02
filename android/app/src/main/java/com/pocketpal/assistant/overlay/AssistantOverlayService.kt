@@ -1,5 +1,6 @@
 package com.pocketpal.assistant.overlay
 
+import com.pocketpal.assistant.i18n.Lang
 import android.Manifest
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -73,6 +74,7 @@ class AssistantOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Lang.load(this)
         registerReceiver(screenChanges, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -167,7 +169,7 @@ class AssistantOverlayService : Service() {
     private fun buildNotification(): Notification {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(CHANNEL, "Jarvis", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Mostra o que o Jarvis está fazendo e mantém a bolha ativa."
+                description = Lang.tr("Mostra o que o Jarvis está fazendo e mantém a bolha ativa.", "Shows what Jarvis is doing and keeps the bubble on.")
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -176,7 +178,7 @@ class AssistantOverlayService : Service() {
         val builder =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL)
             else Notification.Builder(this)
-        val title = notified?.second?.takeIf { it.isNotBlank() } ?: "Jarvis pronto"
+        val title = notified?.second?.takeIf { it.isNotBlank() } ?: Lang.tr("Jarvis pronto", "Jarvis ready")
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
         }
@@ -190,7 +192,7 @@ class AssistantOverlayService : Service() {
         return builder
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title)
-            .setContentText("Toque na bolha para falar.")
+            .setContentText(Lang.tr("Toque na bolha para falar.", "Tap the bubble to talk."))
             .setContentIntent(open)
             .setColor(state.color)
             .setOnlyAlertOnce(true)
@@ -209,7 +211,7 @@ class AssistantOverlayService : Service() {
         }
         reasoning = ""
         island?.setReasoning("")
-        show(AssistantState.PREPARING, "Um instante", "")
+        show(AssistantState.PREPARING, Lang.tr("Um instante", "One moment"), "")
         acquireWakeLock()
         runTask(AssistantJsTasks.SESSION) {
             releaseWakeLock()
@@ -225,7 +227,7 @@ class AssistantOverlayService : Service() {
             Log.e(TAG, "Falha ao iniciar $task", e)
             onFinish()
             if (task == AssistantJsTasks.SESSION) {
-                show(AssistantState.ERROR, "O Jarvis não iniciou", "Abra o PocketPal e tente de novo.")
+                show(AssistantState.ERROR, Lang.tr("O Jarvis não iniciou", "Jarvis did not start"), Lang.tr("Abra o OAIJP e tente de novo.", "Open OAIJP and try again."))
             }
         }
     }
@@ -264,7 +266,7 @@ class AssistantOverlayService : Service() {
             y = saved.getInt("y", screenHeight() / 2)
         }
         val view = OrbView(this).apply {
-            contentDescription = "Falar com o Jarvis"
+            contentDescription = Lang.tr("Falar com o Jarvis", "Talk to Jarvis")
             setOnClickListener {
                 // Starting again while the bubble is visible renews the right
                 // to use the microphone after Android restarted the service.
@@ -356,7 +358,7 @@ class AssistantOverlayService : Service() {
         // Someone reading the reasoning keeps it until they close it.
         val reading = island?.expanded == true
         if (next == AssistantState.IDLE && reading) {
-            island?.show(AssistantState.DONE, "Pronto", "Toque no ✕ para fechar.")
+            island?.show(AssistantState.DONE, Lang.tr("Pronto", "Done"), Lang.tr("Toque no ✕ para fechar.", "Tap ✕ to close."))
         } else if (next == AssistantState.IDLE) {
             island?.let { old ->
                 island = null

@@ -27,6 +27,7 @@ import {
 import {lastHeard, transcribe} from './recognizer';
 import type {StepCost} from './turn';
 import {openSpeaker, type Speaker} from './voice';
+import {APP_NAME, tr} from '../core/lang';
 
 const FIRST_WAIT_MS = 8000;
 const FOLLOW_UP_WAIT_MS = 6000;
@@ -176,7 +177,9 @@ export class JarvisSession {
     } catch (error) {
       console.warn('[jarvis] session failed:', error);
       const text =
-        error instanceof JarvisError ? error.message : 'Algo deu errado.';
+        error instanceof JarvisError
+          ? error.message
+          : tr('Algo deu errado.', 'Something went wrong.');
       const detail =
         error instanceof JarvisError || !(error instanceof Error)
           ? ''
@@ -194,17 +197,28 @@ export class JarvisSession {
 
   private async checkCanListen(): Promise<void> {
     if (voiceModeStore.isOpen || asrStore.captureState === 'recording') {
-      throw new JarvisError('O PocketPal já está usando o microfone.');
+      throw new JarvisError(
+        tr(
+          `O ${APP_NAME} já está usando o microfone.`,
+          `${APP_NAME} is already using the microphone.`,
+        ),
+      );
     }
     if (!(await isMicGranted())) {
       await AssistantBridge.openPocketPal().catch(() => {});
       throw new JarvisError(
-        'Permita o microfone em Configurações › Jarvis, no PocketPal.',
+        tr(
+          `Permita o microfone nas Configurações do ${APP_NAME}.`,
+          `Allow the microphone in ${APP_NAME}'s Settings.`,
+        ),
       );
     }
     if (!(await AssistantBridge.prepareMicrophone())) {
       throw new JarvisError(
-        'O Android segurou o microfone. Abra o PocketPal uma vez e tente de novo.',
+        tr(
+          `O Android segurou o microfone. Abra o ${APP_NAME} uma vez e tente de novo.`,
+          `Android is holding the microphone. Open ${APP_NAME} once and try again.`,
+        ),
       );
     }
   }
@@ -222,7 +236,7 @@ export class JarvisSession {
     let waitMs = FIRST_WAIT_MS;
     // The mic opens now; the models load while the person talks.
     while (!this.abort.signal.aborted) {
-      const pcm = this.hear(waitMs, 'listening', 'Pode falar');
+      const pcm = this.hear(waitMs, 'listening', tr('Pode falar', 'Go ahead'));
       const recognizer = inBackground(ensureRecognizer());
       const model = inBackground(
         remembered.then(() => ensureModel(this.history, this.notes)),
@@ -242,7 +256,13 @@ export class JarvisSession {
         return;
       }
       if (!heard) {
-        this.island('error', 'Não entendi. Toque e fale de novo.');
+        this.island(
+          'error',
+          tr(
+            'Não entendi. Toque e fale de novo.',
+            'I did not get that. Tap and talk again.',
+          ),
+        );
         await pause(1500);
         return;
       }
@@ -274,7 +294,11 @@ export class JarvisSession {
     this.phase = isConfirm ? 'confirming' : 'listening';
     // What is said before the microphone opens is lost, so it is not told to
     // speak until then.
-    this.island(state, isConfirm ? title : 'Um instante', detail);
+    this.island(
+      state,
+      isConfirm ? title : tr('Um instante', 'One moment'),
+      detail,
+    );
     this.listening = listen({
       signal: this.abort.signal,
       waitMs,
@@ -395,7 +419,11 @@ export class JarvisSession {
       pause(LOADED_MS).then(() => false),
     ]);
     if (!ready) {
-      this.island('preparing', 'Carregando o modelo', heard);
+      this.island(
+        'preparing',
+        tr('Carregando o modelo', 'Loading the model'),
+        heard,
+      );
       await model;
     }
     this.island('thinking', 'Pensando', heard);
@@ -406,7 +434,9 @@ export class JarvisSession {
     AssistantBridge.setReasoning('');
     const lease = await modelStore.acquireGeneration();
     if (!lease) {
-      throw new JarvisError('O modelo não está carregado.');
+      throw new JarvisError(
+        tr('O modelo não está carregado.', 'The model is not loaded.'),
+      );
     }
     const onAbort = () => lease.abort();
     this.abort.signal.addEventListener('abort', onAbort);
@@ -429,7 +459,11 @@ export class JarvisSession {
     const clock = setInterval(() => {
       const waited = Math.round((Date.now() - (thinkingSince ?? 0)) / 1000);
       if (thinkingSince !== null && waited >= SLOW_THOUGHT_S) {
-        this.island('thinking', `Pensando há ${waited} s`, stage);
+        this.island(
+          'thinking',
+          tr(`Pensando há ${waited} s`, `Thinking for ${waited} s`),
+          stage,
+        );
       }
     }, 1000);
     try {
@@ -498,7 +532,10 @@ export class JarvisSession {
       }
       return this.remember(
         heard,
-        answer || (this.interrupted ? 'Parei no meio.' : 'Feito.'),
+        answer ||
+          (this.interrupted
+            ? tr('Parei no meio.', 'I stopped halfway.')
+            : tr('Feito.', 'Done.')),
         action,
         locked,
       );
@@ -514,7 +551,11 @@ export class JarvisSession {
         // Said aloud, once, with what to change: a confusing error helps nobody.
         log.push(error.message);
         await this.voiceChain;
-        this.island('error', 'Contexto pequeno demais', error.message);
+        this.island(
+          'error',
+          tr('Contexto pequeno demais', 'Context too small'),
+          error.message,
+        );
         await this.say(error.message, voice);
         return null;
       }
@@ -607,7 +648,14 @@ export class JarvisSession {
             console.warn('[jarvis] speech failed:', error);
           });
         } else if (text && !this.abort.signal.aborted) {
-          this.island('done', text, 'Instale uma voz em português no Android.');
+          this.island(
+            'done',
+            text,
+            tr(
+              'Instale uma voz em português no Android.',
+              'Install an English voice on Android.',
+            ),
+          );
           await pause(4000);
         }
         closed = true;

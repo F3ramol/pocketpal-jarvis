@@ -1,29 +1,26 @@
 import {asrStore, ttsStore} from '../../store';
+import {lang} from '../core/lang';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
-import {systemPortugueseVoice} from './voice';
+import {speaksLanguage, systemVoice} from './voice';
 
 /**
- * Turns PocketPal's own voice settings to Portuguese, once: what the person
- * changes afterwards stays as they left it.
+ * Turns the app's own voice settings to the person's language, once per
+ * language: what the person changes afterwards stays as they left it.
  */
-export const applyPortugueseDefaults = async (): Promise<void> => {
+export const applyLanguageDefaults = async (): Promise<void> => {
   if (jarvisSettings.portugueseApplied) {
     return;
   }
-  asrStore.setSpokenLanguage('pt');
-  if (ttsStore.supertonicLanguage === 'na') {
-    ttsStore.setSupertonicLanguage('pt');
-  }
+  asrStore.setSpokenLanguage(lang());
+  ttsStore.setSupertonicLanguage(lang());
   const voice = ttsStore.currentVoice;
-  const portuguese =
-    voice?.engine === 'supertonic' || /^(pt|por)/i.test(voice?.language ?? '');
-  if (!portuguese) {
-    const brazilian = await systemPortugueseVoice().catch(() => null);
-    if (!brazilian) {
+  if (!voice || !speaksLanguage(voice)) {
+    const found = await systemVoice().catch(() => null);
+    if (!found) {
       return; // tried again on the next start
     }
-    ttsStore.setCurrentVoice(brazilian);
+    ttsStore.setCurrentVoice(found);
   }
   jarvisSettings.markPortugueseApplied();
 };

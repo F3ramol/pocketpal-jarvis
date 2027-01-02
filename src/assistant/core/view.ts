@@ -1,3 +1,4 @@
+import {tr} from './lang';
 import {itemLabel} from './screen';
 import {normalize} from './text';
 
@@ -111,14 +112,20 @@ export class ScreenView {
   private line(item: ViewItem): string {
     const twins = this.items.filter(other => same(other, item));
     const order = twins.length > 1 ? ` (${twins.indexOf(item) + 1}º)` : '';
-    const where = item.where && ` (${item.where})`;
+    const place =
+      item.where === 'em cima'
+        ? tr('em cima', 'top')
+        : item.where === 'embaixo'
+          ? tr('embaixo', 'bottom')
+          : item.where;
+    const where = place && ` (${place})`;
     const words = `${short(item.label)}${order}${where}`;
     if (!this.canTouch(item)) {
       return item.kind === 'campo secreto'
-        ? `- ${words} [secreto]`
+        ? `- ${words} [${tr('secreto', 'secret')}]`
         : `- ${words}`;
     }
-    return `${item.id} ${item.kind === 'campo' ? '[campo] ' : ''}${words}`;
+    return `${item.id} ${item.kind === 'campo' ? tr('[campo] ', '[field] ') : ''}${words}`;
   }
 
   /**
@@ -156,14 +163,14 @@ export class ScreenView {
     turned.forEach(({id}) => this.shown.add(id));
     const parts = [
       came.length > 0 &&
-        `Apareceu:\n${came
+        `${tr('Apareceu', 'Appeared')}:\n${came
           .slice(0, TOLD)
           .map(item => this.line(item))
           .join('\n')}`,
       turned.length > 0 &&
-        `Mudou:\n${turned.map(item => this.line(item)).join('\n')}`,
+        `${tr('Mudou', 'Changed')}:\n${turned.map(item => this.line(item)).join('\n')}`,
       gone.length > 0 &&
-        `Sumiu: ${gone
+        `${tr('Sumiu', 'Gone')}: ${gone
           .slice(0, TOLD)
           .map(({label}) => short(label))
           .join('; ')}`,
@@ -171,7 +178,10 @@ export class ScreenView {
     ].filter(Boolean);
     return {
       whole: false,
-      text: parts.length > 0 ? parts.join('\n') : 'A tela não mudou.',
+      text:
+        parts.length > 0
+          ? parts.join('\n')
+          : tr('A tela não mudou.', 'The screen did not change.'),
     };
   }
 
@@ -215,10 +225,12 @@ export class ScreenView {
     return {
       whole: true,
       text: [
-        `Tela: ${this.app}`,
+        `${tr('Tela', 'Screen')}: ${this.app}`,
         ...told.map(({line}) => line),
         ...(told.length < this.items.length ? [MORE] : []),
-        ...(this.items.length === 0 ? ['(não dá para ler nada aqui)'] : []),
+        ...(this.items.length === 0
+          ? [tr('(não dá para ler nada aqui)', '(nothing readable here)')]
+          : []),
       ].join('\n'),
     };
   }

@@ -4,6 +4,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /** What the person chose for Jarvis, kept across restarts. */
 export class JarvisSettings {
+  /** The language of the assistant and of its screens. */
+  language: 'pt' | 'en' = 'pt';
+  /** Settings shows the simple tab or the advanced one. */
+  settingsTab: 'simple' | 'advanced' = 'simple';
+  /** The first-start guide was finished or skipped. */
+  setupDone = false;
+  /** The Wikipedia language picked in the guide, as Kiwix names it. */
+  wikiLanguage = 'pt';
   /** `system`: the phone's pt-BR voice; `app`: the voice picked in PocketPal. */
   voiceSource: 'system' | 'app' = 'system';
   /** One of the phone's voices; null picks the best pt-BR one. */
@@ -53,6 +61,9 @@ export class JarvisSettings {
     this.ready = makePersistable(this, {
       name: 'JarvisSettings',
       properties: [
+        'language',
+        'setupDone',
+        'wikiLanguage',
         'voiceSource',
         'narrates',
         'thinks',
@@ -85,6 +96,27 @@ export class JarvisSettings {
     );
   }
 
+  setLanguage(value: 'pt' | 'en') {
+    if (value !== this.language) {
+      this.language = value;
+      // The voice picked was for the other language.
+      this.voiceId = null;
+      this.portugueseApplied = false;
+    }
+  }
+  setSettingsTab(value: 'simple' | 'advanced') {
+    this.settingsTab = value;
+  }
+  markSetupDone() {
+    this.setupDone = true;
+  }
+  /** Shows the first-start guide again; nothing already done is undone. */
+  redoSetup() {
+    this.setupDone = false;
+  }
+  setWikiLanguage(value: string) {
+    this.wikiLanguage = value;
+  }
   setVoiceSource(value: 'system' | 'app') {
     this.voiceSource = value;
   }

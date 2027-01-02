@@ -1,5 +1,7 @@
 import React, {useCallback, useState, type ReactNode} from 'react';
-import {StyleSheet, View} from 'react-native';
+import {StyleSheet, View, type StyleProp, type ViewStyle} from 'react-native';
+
+import LinearGradient from 'react-native-linear-gradient';
 
 import {
   Button,
@@ -20,12 +22,26 @@ export const mono = {
   card: '#0A0A0A',
   line: '#262626',
   text: '#FFFFFF',
-  soft: '#8C8C8C',
+  soft: '#9A9A9A',
   bad: '#FF6B6B',
+  good: '#7CE3A1',
+};
+
+/**
+ * The depth of every surface: lit from above, a shade lighter at the top, a
+ * thin bright edge where the light falls, and a shadow underneath.
+ */
+export const depth = {
+  card: ['#1C1C1F', '#0C0C0E'],
+  raised: ['#2A2A2E', '#141416'],
+  pressed: ['#111113', '#1A1A1D'],
+  light: ['#FFFFFF', '#D6D6D6'],
+  edge: 'rgba(255,255,255,0.14)',
+  rim: 'rgba(255,255,255,0.05)',
 };
 
 /** Buttons, switches, fields and lists inside the cards follow this. */
-const monoTheme = {
+export const monoTheme = {
   ...MD3DarkTheme,
   roundness: 5,
   colors: {
@@ -56,11 +72,74 @@ const monoTheme = {
 
 export const styles = StyleSheet.create({
   card: {
-    marginVertical: 6,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: mono.line,
+    marginVertical: 8,
+    borderRadius: 22,
     backgroundColor: mono.card,
+    // Android draws the shadow from the elevation; iOS from the shadow*.
+    elevation: 10,
+    shadowColor: '#000000',
+    shadowOpacity: 0.55,
+    shadowRadius: 14,
+    shadowOffset: {width: 0, height: 8},
+  },
+  surface: {
+    borderRadius: 22,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: depth.rim,
+    borderTopColor: depth.edge,
+  },
+  glowWrap: {
+    borderRadius: 16,
+    backgroundColor: '#E8E8E8',
+    elevation: 12,
+    // A soft white glow around the main button (Android 9 and later).
+    shadowColor: '#FFFFFF',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: {width: 0, height: 0},
+  },
+  glow: {
+    borderRadius: 16,
+    minHeight: 52,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(0,0,0,0.25)',
+    borderTopColor: 'rgba(255,255,255,0.9)',
+  },
+  glowRipple: {borderRadius: 16},
+  glowOff: {opacity: 0.4, elevation: 0},
+  glowText: {color: '#000000', fontWeight: '700', letterSpacing: 0.3},
+  tabs: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 4,
+    borderRadius: 18,
+    backgroundColor: '#070708',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: depth.rim,
+    marginVertical: 8,
+  },
+  tab: {flex: 1, borderRadius: 14},
+  // No flex here: inside an auto-height box it could shrink to nothing.
+  tabRipple: {borderRadius: 14},
+  tabFace: {
+    minHeight: 42,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tabText: {color: mono.soft},
+  tabTextOn: {color: '#000000'},
+  tabOn: {
+    elevation: 6,
+    backgroundColor: '#E8E8E8',
+    shadowColor: '#FFFFFF',
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: {width: 0, height: 0},
   },
   hint: {color: mono.soft},
   body: {gap: 18},
@@ -111,7 +190,7 @@ export const Panel = ({
   );
   return (
     <ThemeProvider theme={monoTheme}>
-      <Card mode="contained" style={styles.card}>
+      <Surface3D>
         {collapsible ? (
           <TouchableRipple
             accessibilityRole="button"
@@ -124,14 +203,100 @@ export const Panel = ({
           heading
         )}
         {open ? (
-          <Card.Content>
+          <Card.Content style={innerStyles.content}>
             <View style={styles.body}>{children}</View>
           </Card.Content>
         ) : null}
-      </Card>
+      </Surface3D>
     </ThemeProvider>
   );
 };
+
+const innerStyles = StyleSheet.create({
+  content: {paddingBottom: 18},
+});
+
+/** A raised card: shadow underneath, lit edge on top, gradient face. */
+export const Surface3D = ({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) => (
+  <View style={[styles.card, style]}>
+    <LinearGradient colors={depth.card} style={styles.surface}>
+      {children}
+    </LinearGradient>
+  </View>
+);
+
+/** The one main action of a screen: bright, raised, with a soft glow. */
+export const GlowButton = ({
+  label,
+  onPress,
+  disabled = false,
+  accessibilityLabel,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+}) => (
+  <View style={[styles.glowWrap, disabled && styles.glowOff]}>
+    <TouchableRipple
+      borderless
+      style={styles.glowRipple}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{disabled}}
+      onPress={onPress}>
+      <LinearGradient colors={depth.light} style={styles.glow}>
+        <Text variant="titleMedium" style={styles.glowText}>
+          {label}
+        </Text>
+      </LinearGradient>
+    </TouchableRipple>
+  </View>
+);
+
+/** Two or more tabs; the chosen one is lifted and lit. */
+export const Tabs = <T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: Array<{id: T; label: string}>;
+  value: T;
+  onChange: (id: T) => void;
+}) => (
+  <View style={styles.tabs} accessibilityRole="tablist">
+    {options.map(option => {
+      const on = option.id === value;
+      return (
+        <View key={option.id} style={[styles.tab, on && styles.tabOn]}>
+          <TouchableRipple
+            borderless
+            style={styles.tabRipple}
+            accessibilityRole="tab"
+            accessibilityState={{selected: on}}
+            onPress={() => onChange(option.id)}>
+            <LinearGradient
+              colors={on ? depth.light : ['transparent', 'transparent']}
+              style={styles.tabFace}>
+              <Text
+                variant="titleSmall"
+                style={on ? styles.tabTextOn : styles.tabText}>
+                {option.label}
+              </Text>
+            </LinearGradient>
+          </TouchableRipple>
+        </View>
+      );
+    })}
+  </View>
+);
 
 interface BlockProps {
   title: string;

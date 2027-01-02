@@ -16,6 +16,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.pocketpal.assistant.accessibility.ActionResult
 import com.pocketpal.assistant.accessibility.AssistantAccessibilityService
 import com.pocketpal.assistant.overlay.AssistantOverlayService
+import com.pocketpal.assistant.i18n.Lang
 import com.pocketpal.assistant.wiki.OfflineWiki
 import java.util.concurrent.Executors
 
@@ -51,6 +52,7 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
     }
 
     init {
+        Lang.load(ctx)
         ctx.addActivityEventListener(pickerResult)
     }
 
@@ -68,7 +70,7 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
             try {
                 promise.resolve(block())
             } catch (e: Exception) {
-                promise.reject("WIKI", e.message ?: "A Wikipédia falhou.", e)
+                promise.reject("WIKI", e.message ?: Lang.tr("A Wikipédia falhou.", "Wikipedia failed."), e)
             }
         }
     }
@@ -104,14 +106,14 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
 
     /** Touches the phone: refused on the lock screen, whatever the model asked. */
     private fun unlocked(promise: Promise, code: String, block: () -> Any?) = run(promise, code) {
-        check(!PhoneLock.isLocked(ctx)) { "O celular está bloqueado." }
+        check(!PhoneLock.isLocked(ctx)) { Lang.tr("O celular está bloqueado.", "The phone is locked.") }
         block()
     }
 
     private fun onScreen(promise: Promise, block: (AssistantAccessibilityService) -> Any?) {
         val service = AssistantAccessibilityService.current
         if (service == null) {
-            promise.reject("ACCESSIBILITY_OFF", "Ative o Jarvis em Acessibilidade para ele mexer na tela.")
+            promise.reject("ACCESSIBILITY_OFF", Lang.tr("Ative o OAIJP em Acessibilidade para ele mexer na tela.", "Turn OAIJP on in Accessibility so it can use the screen."))
         } else {
             unlocked(promise, "SCREEN") { block(service) }
         }
@@ -171,7 +173,7 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
     @ReactMethod
     fun startFloatingButton(promise: Promise) {
         if (!Settings.canDrawOverlays(ctx)) {
-            promise.reject("OVERLAY_PERMISSION", "Permita que o PocketPal apareça sobre outros apps.")
+            promise.reject("OVERLAY_PERMISSION", Lang.tr("Permita que o OAIJP apareça sobre outros apps.", "Allow OAIJP to display over other apps."))
             return
         }
         run(promise, "OVERLAY_START") {
@@ -241,7 +243,7 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
     fun wikiChoose(promise: Promise) {
         val activity = ctx.currentActivity
         if (activity == null) {
-            promise.reject("WIKI", "Abra o PocketPal para escolher o arquivo.")
+            promise.reject("WIKI", Lang.tr("Abra o OAIJP para escolher o arquivo.", "Open OAIJP to choose the file."))
             return
         }
         picking?.resolve(null)
@@ -254,8 +256,33 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
             activity.startActivityForResult(intent, PICK_WIKI)
         } catch (e: Exception) {
             picking = null
-            promise.reject("WIKI", "Este celular não abriu a escolha de arquivos.", e)
+            promise.reject("WIKI", Lang.tr("Este celular não abriu a escolha de arquivos.", "This phone did not open the file picker."), e)
         }
+    }
+
+    /** Downloads a Wikipedia with Android's downloader, into the app's folder. */
+    @ReactMethod
+    fun wikiDownload(url: String, fileName: String, wifiOnly: Boolean, promise: Promise) = wiki(promise) {
+        OfflineWiki.download(ctx, url, fileName, wifiOnly)
+        true
+    }
+
+    @ReactMethod
+    fun wikiDownloadProgress(promise: Promise) = wiki(promise) {
+        val p = OfflineWiki.progress(ctx)
+        Arguments.createMap().also {
+            it.putString("state", p.state)
+            it.putDouble("done", p.done.toDouble())
+            it.putDouble("total", p.total.toDouble())
+            it.putInt("reason", p.reason)
+            it.putString("name", p.name)
+        }
+    }
+
+    @ReactMethod
+    fun wikiDownloadCancel(promise: Promise) = wiki(promise) {
+        OfflineWiki.cancelDownload(ctx)
+        true
     }
 
     @ReactMethod
@@ -320,6 +347,9 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
     @ReactMethod
     fun systemCommand(name: String, value: String?, promise: Promise) =
         unlocked(promise, "SYSTEM") { ActionResult.of(phone.run(name, value)).toMap() }
+
+    @ReactMethod
+    fun setLanguage(language: String) = Lang.set(ctx, language)
 
     /** What the model thought and did, under the island when it is opened. */
     @ReactMethod

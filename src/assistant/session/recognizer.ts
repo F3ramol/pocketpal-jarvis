@@ -1,3 +1,4 @@
+import {lang} from '../core/lang';
 import {fromByteArray} from 'base64-js';
 
 import {whisperAsrEngine} from '../../services/asr';
@@ -52,7 +53,7 @@ export const transcribe = async (
   const decode = (audioCtx: number) =>
     whisperAsrEngine.transcribe(audio, {
       tier,
-      language: asrStore.spokenLanguage ?? 'pt',
+      language: asrStore.spokenLanguage ?? lang(),
       prompt: buildWhisperPrompt(
         custom,
         apps.map(app => app.label),

@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.RectF
 import android.view.View
 import android.view.animation.LinearInterpolator
@@ -17,6 +19,9 @@ import kotlin.math.sin
 /** The animated circle used by both the bubble and the island: black, with a thin ring. */
 class OrbView(context: Context) : View(context) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(8, 8, 8) }
+    /** A soft light from the upper left: the circle reads as a sphere. */
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var shaded = -1f
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -76,7 +81,21 @@ class OrbView(context: Context) : View(context) {
         val cy = height / 2f
         val radius = min(cx, cy) * 0.76f
         drawHalo(canvas, cx, cy, radius)
+        if (shaded != radius) {
+            shaded = radius
+            fill.shader = RadialGradient(
+                cx - radius * 0.35f, cy - radius * 0.4f, radius * 1.5f,
+                intArrayOf(Color.rgb(58, 58, 62), Color.rgb(14, 14, 16), Color.rgb(0, 0, 0)),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+            )
+            shine.shader = RadialGradient(
+                cx - radius * 0.32f, cy - radius * 0.45f, radius * 0.55f,
+                intArrayOf(Color.argb(70, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+                null, Shader.TileMode.CLAMP,
+            )
+        }
         canvas.drawCircle(cx, cy, radius, fill)
+        canvas.drawCircle(cx, cy, radius, shine)
         ring.color = state.color
         ring.strokeWidth = max(1.5f, radius * 0.06f)
         canvas.drawCircle(cx, cy, radius - ring.strokeWidth / 2, ring)
@@ -98,9 +117,18 @@ class OrbView(context: Context) : View(context) {
             AssistantState.IDLE, AssistantState.DONE, AssistantState.ERROR -> 0.35f
             else -> 0.4f + 0.4f * wave(phase)
         }
-        halo.color = state.accent
-        halo.alpha = 34
-        canvas.drawCircle(cx, cy, radius + room * spread, halo)
+        val outer = radius + room * spread
+        if (outer <= radius) return
+        val accent = state.accent
+        // A glow that fades outwards, brightest at the edge of the circle.
+        halo.shader = RadialGradient(
+            cx, cy, outer,
+            intArrayOf(Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                Color.argb(0, Color.red(accent), Color.green(accent), Color.blue(accent))),
+            floatArrayOf(0f, radius / outer, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(cx, cy, outer, halo)
     }
 
     private fun wave(at: Float): Float = (1f + sin(at * 2 * PI).toFloat()) / 2f

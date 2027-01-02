@@ -58,7 +58,15 @@ Respostas que começam com `{` ficam temporariamente em buffer. Se não forem um
 - modo de voz do app: mesmo reconhecimento do botão, e a voz começa antes;
 - `whisper.rn`: passa a respeitar `audioCtx`, que declarava mas ignorava;
 - `completionEngines.ts`: devolve as probabilidades que o `llama.rn` calcula e o PocketPal descartava;
-- Gradle: versão `-jarvis.16`, só arm64, a biblioteca `org.kiwix:libkiwix:2.7.0` (leitor de `.zim`, GPLv3) e `pickFirsts` para o `libc++_shared.so` que ela também traz.
+- Gradle: versão `-jarvis.17`, só arm64, a biblioteca `org.kiwix:libkiwix:2.7.0` (leitor de `.zim`, GPLv3) e `pickFirsts` para o `libc++_shared.so` que ela também traz.
+
+Por fim, `scripts/patch_v3.py`:
+
+- `App.tsx`: o primeiro início é o guia do OAIJP (`SetupGuide`), e a tela dos Pals sai da gaveta;
+- `SidebarContent.tsx`: sai o item dos Pals; `ChatInput.tsx`: o seletor de Pal fica escondido;
+- `SettingsScreen.tsx`: as opções do PocketPal só aparecem na aba **Avançado**, e a escolha de idioma dele sai (fica a do OAIJP);
+- `en.json`, `pt.json`, `pt_BR.json` e `strings.xml`: o nome vira OAIJP, menos nos textos de doação, Plus e relatório de erro, que vão para o projeto PocketPal;
+- `values-en/strings.xml`: a descrição da Acessibilidade em inglês.
 
 Cada troca exige encontrar o trecho esperado; se o PocketPal mudar, o script para e mostra qual foi.
 

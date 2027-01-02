@@ -1,6 +1,21 @@
-# PocketPal Jarvis: assistente de voz local para Android
+# OAIJP (Offline AI Jarvis Program): assistente de voz local para Android
 
-Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo com modelos que você baixa e escolhe no PocketPal. Este repositório é um pacote aplicado sobre o [PocketPal oficial](https://github.com/a-ghorbani/pocketpal-ai).
+Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo com modelos que rodam no próprio celular. Este repositório é um pacote aplicado sobre o [PocketPal AI](https://github.com/a-ghorbani/pocketpal-ai), de código aberto.
+
+## v10: OAIJP, início guiado e inglês
+
+- **Nome novo: OAIJP.** O nome aparece no ícone, nas telas e nas mensagens. Textos sobre doações, Plus e relatórios de erro continuam dizendo PocketPal, porque vão para o projeto PocketPal.
+- **Sem Pals.** Saíram do menu, do chat e da lista de telas. O assistente é o único.
+- **Início guiado** no lugar do início dos Pals, em 5 passos:
+  1. boas-vindas, o que o app faz, link do código e escolha do idioma;
+  2. IA recomendada: **LFM2.5-350M heretic** (Q8_0, 362 MB) e, destacado em amarelo, **Qwen3.5-4B Uncensored HauhauCS** (Q4_K_M, 2,5 GB), com "pesado na memória RAM", a memória do celular e se é suficiente; e o reconhecimento de voz (Whisper Small);
+  3. **Wikipédia sem imagens** na língua escolhida (português por padrão): todas as 319 línguas da Kiwix, com o tamanho de cada uma, o espaço livre e se cabe; download pelo próprio Android (continua com a tela apagada, opção "só no Wi-Fi"); ou mover um `.zim` que você já tem;
+  4. **permissões com o motivo de cada uma e o que ela não faz** (microfone, aparecer sobre apps, acessibilidade, bateria, notificações);
+  5. ligar a bolinha.
+- **Configurações em duas abas.** **Simples**: status, idioma, IA e internet, voz, Wikipédia. **Avançado**: ouvir, pensar e lembrar, velocidade e atalhos, **Sobre** (baseado no PocketPal, com os links) e as opções do chat e do modelo. Descrições revistas; a escolha de idioma e o modo offline aparecem uma vez só.
+- **Inglês.** Um botão troca tudo: telas, o que ele fala, o que ele entende (Whisper e comandos rápidos), a Wikipédia online, a ilha e a notificação.
+- **Visual com profundidade:** cartões com sombra e luz em cima, botão principal com brilho, bolinha com reflexo de esfera e brilho em volta, ilha com vidro iluminado.
+- **Correções na Wikipédia:** a língua recém-baixada passa a ser a usada (antes ganhava o maior arquivo); baixar de novo o mesmo arquivo substitui o antigo em vez de deixar uma cópia parada; um download que termina com o app fechado é aproveitado na próxima pergunta.
 
 ## v9.4: a Wikipédia na pasta do Jarvis
 
@@ -9,7 +24,7 @@ Toque no botão flutuante, fale, e ele entende, mexe no celular e responde. Tudo
 
 ## v9.3: Wikipédia no celular e raciocínio à vista
 
-- **Wikipédia em português, sem internet.** Em Configurações › Jarvis › **Wikipédia no celular**, use um arquivo `.zim` da Kiwix (na v9.4, dentro da pasta do Jarvis) (recomendado: `wikipedia_pt_all_nopic`, todo o texto sem imagens). O modelo ganha duas ferramentas: procurar (busca no texto inteiro e nos títulos ao mesmo tempo, e entrega a abertura e as frases que respondem dos melhores artigos) e ler um artigo (a parte que fala do assunto). Funciona também com o celular bloqueado. Isso se chama *RAG* (geração com recuperação): o modelo não precisa saber tudo, só procurar bem.
+- **Wikipédia em português, sem internet.** Em Configurações › Jarvis › **Wikipédia no celular**, use um arquivo `.zim` da Kiwix (desde a v9.4, dentro da pasta do app) (recomendado: `wikipedia_pt_all_nopic`, todo o texto sem imagens). O modelo ganha duas ferramentas: procurar (busca no texto inteiro e nos títulos ao mesmo tempo, e entrega a abertura e as frases que respondem dos melhores artigos) e ler um artigo (a parte que fala do assunto). Funciona também com o celular bloqueado. Isso se chama *RAG* (geração com recuperação): o modelo não precisa saber tudo, só procurar bem.
 - **Raciocínio na ilha.** Toque em "ver raciocínio" embaixo da ilha para ler o que o modelo pensou, cada ferramenta que usou e um pedaço do que recebeu. Com o painel aberto, a ilha fica na tela até você fechar no ✕.
 - **Nunca fala as ferramentas.** Se o modelo escrever uma chamada como texto ou código (em vários formatos), ela é feita e não é falada. Nomes de ferramentas e números de itens da tela também não são falados.
 - **A voz acompanha o trabalho.** Uma frase dita durante o trabalho que ainda esperava a vez quando chegou outra mais nova é pulada; a resposta final sempre é dita.
@@ -106,7 +121,7 @@ O Jarvis não lê mais os contatos, não liga e não tem tarefa pronta de mensag
 ## Compilar sem PC
 
 1. Neste repositório, abra **Actions** → **Build PocketPal Assistant APK** → **Run workflow**.
-2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v9.4`.
+2. Espere terminar (a v1 levou cerca de 1 hora) e baixe o artefato `pocketpal-jarvis-v10`.
 3. Instale o APK. Ele usa a mesma chave da v1, então deve atualizar por cima sem apagar os modelos.
 
 O app se chama `com.pocketpalai.jarvis` e fica ao lado do PocketPal da Play Store. Um não enxerga os modelos nem as conversas do outro.

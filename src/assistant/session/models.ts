@@ -13,6 +13,7 @@ import {
 } from '../../utils/completionTypes';
 import type {Model} from '../../utils/types';
 import {ModelOrigin} from '../../utils/types';
+import {tr} from '../core/lang';
 import type {Notes} from '../core/notebook';
 import {AssistantBridge} from '../native/AssistantBridge';
 import {applyDownloadedRecipes, recipeBook} from '../recipes/recipes';
@@ -20,7 +21,7 @@ import {jarvisRuntime} from '../runtime';
 import {phoneWiki} from '../search/phoneWiki';
 import {jarvisSettings} from '../settings/jarvisSettings';
 
-import {applyPortugueseDefaults} from './defaults';
+import {applyLanguageDefaults} from './defaults';
 import {warmLoop, type Exchange} from './loop';
 import {loadVoice} from './voice';
 
@@ -38,7 +39,7 @@ export const prepareStores = (): Promise<void> => {
       timeout: 10_000,
     }).catch(() => {});
     await Promise.all([ttsStore.init(), asrStore.init()]);
-    await applyPortugueseDefaults();
+    await applyLanguageDefaults();
   })();
   return storesReady;
 };
@@ -71,13 +72,21 @@ const loadModel = async (): Promise<void> => {
   if (!wanted) {
     throw new JarvisError(
       jarvisSettings.offline
-        ? 'No modo offline preciso de um modelo baixado no celular.'
-        : 'Baixe um modelo no PocketPal primeiro.',
+        ? tr(
+            'No modo offline preciso de um modelo baixado no celular.',
+            'In offline mode I need a model downloaded on the phone.',
+          )
+        : tr(
+            'Baixe um modelo primeiro, na tela Modelos.',
+            'Download a model first, on the Models screen.',
+          ),
     );
   }
   await modelStore.selectModel(wanted);
   if (!modelStore.engine) {
-    throw new JarvisError('Não consegui carregar o modelo.');
+    throw new JarvisError(
+      tr('Não consegui carregar o modelo.', 'I could not load the model.'),
+    );
   }
 };
 
@@ -148,7 +157,10 @@ export const ensureRecognizer = async (): Promise<AsrTier> => {
   await prepareStores();
   if (!asrStore.isSelectedTierReady) {
     throw new JarvisError(
-      'Baixe o reconhecimento de voz (Whisper) nas configurações do PocketPal.',
+      tr(
+        'Baixe o reconhecimento de voz (Whisper) nas Configurações.',
+        'Download speech recognition (Whisper) in Settings.',
+      ),
     );
   }
   await whisperAsrEngine.preload(asrStore.selectedTier);

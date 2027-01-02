@@ -1,3 +1,4 @@
+import {tr} from '../core/lang';
 import {normalize} from '../core/text';
 
 import {bestLines} from './web';
@@ -39,7 +40,12 @@ const EMPTY = new Set(
     'esta estao tem ter teve tinha me te se lhe eu voce ele ela eles elas isso ' +
     'isto aquilo esse essa este esta ai aqui la ja nao sim mais menos muito ' +
     'muita bem mal diga fala fale explique explica conte conta sabe saber quero ' +
-    'queria gostaria pesquise pesquisa procure busque wikipedia jarvis'
+    'queria gostaria pesquise pesquisa procure busque wikipedia jarvis ' +
+    // English, for the English app and English Wikipedias.
+    'the an of in on at by for to from with without about is are was were be ' +
+    'been has have had do does did what which who whom whose when where why how ' +
+    'much many tell me you your i it its this that these those please search ' +
+    'look up find know explain'
   ).split(' '),
 );
 
@@ -147,10 +153,13 @@ export const lookUp = async (
   try {
     found = await findArticles(question, tools);
   } catch (error) {
-    return `A Wikipédia do celular falhou: ${error instanceof Error ? error.message : String(error)}`;
+    return `${tr('A Wikipédia do celular falhou', 'The Wikipedia on the phone failed')}: ${error instanceof Error ? error.message : String(error)}`;
   }
   if (found.length === 0) {
-    return `A Wikipédia do celular não achou nada para "${question}". Tente outras palavras, o nome mais comum da coisa, ou a internet.`;
+    return tr(
+      `A Wikipédia do celular não achou nada para "${question}". Tente outras palavras, o nome mais comum da coisa, ou a internet.`,
+      `The Wikipedia on the phone found nothing for "${question}". Try other words, the most common name of the thing, or the internet.`,
+    );
   }
   const read = (
     await Promise.all(
@@ -179,10 +188,15 @@ export const lookUp = async (
     .slice(0, 5)
     .map(hit => (hit.snippet ? `${hit.title}: ${hit.snippet}` : hit.title));
   return [
-    `Wikipédia do celular para "${question}":`,
+    `${tr('Wikipédia do celular para', 'Wikipedia on the phone for')} "${question}":`,
     ...parts,
-    others.length ? `Outros artigos: ${others.join(' | ')}` : '',
-    'Se não respondeu, leia um artigo com wiki_read(title, topic) ou pesquise com outras palavras.',
+    others.length
+      ? `${tr('Outros artigos', 'Other articles')}: ${others.join(' | ')}`
+      : '',
+    tr(
+      'Se não respondeu, leia um artigo com wiki_read(title, topic) ou pesquise com outras palavras.',
+      'If this did not answer, read an article with wiki_read(title, topic) or search with other words.',
+    ),
   ]
     .filter(Boolean)
     .join('\n');
@@ -201,14 +215,17 @@ export const readArticle = async (
       article = best ? await tools.read(best.path) : null;
     }
     if (!article) {
-      return `Não há artigo "${title}" na Wikipédia do celular. Pesquise com wiki_search.`;
+      return tr(
+        `Não há artigo "${title}" na Wikipédia do celular. Pesquise com wiki_search.`,
+        `There is no article "${title}" in the Wikipedia on the phone. Search with wiki_search.`,
+      );
     }
     const lines = passages(topic || title, article.text, ARTICLE_CHARS);
     return [
-      `Artigo [${article.title}]:`,
+      `${tr('Artigo', 'Article')} [${article.title}]:`,
       ...lines.map(line => `- ${line}`),
     ].join('\n');
   } catch (error) {
-    return `A Wikipédia do celular falhou: ${error instanceof Error ? error.message : String(error)}`;
+    return `${tr('A Wikipédia do celular falhou', 'The Wikipedia on the phone failed')}: ${error instanceof Error ? error.message : String(error)}`;
   }
 };

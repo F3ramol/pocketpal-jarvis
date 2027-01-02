@@ -1,3 +1,4 @@
+import {lang} from './lang';
 import {normalize} from './text';
 
 export type Risk = 'free' | 'confirm' | 'blocked';
@@ -29,6 +30,19 @@ export const parseYesNo = (text: string): boolean | null => {
   const plain = normalize(text);
   if (/\b(nao|cancela|cancelar|para|pare|deixa|negativo|nunca)\b/.test(plain)) {
     return false;
+  }
+  // In Portuguese "no" is "in the", so the English words count only in English.
+  if (lang() === 'en') {
+    if (/\b(no|nope|cancel|stop|don t|dont|do not|never)\b/.test(plain)) {
+      return false;
+    }
+    if (
+      /^(yes|yeah|yep|sure|ok|okay|go ahead|do it|send it|confirm|of course|right)\b/.test(
+        plain,
+      )
+    ) {
+      return true;
+    }
   }
   if (
     /^(sim|pode|confirma|confirmo|confirmado|ok|okay|claro|isso|manda|envia|vai|positivo|com certeza|beleza|yes)\b/.test(

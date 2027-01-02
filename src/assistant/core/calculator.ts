@@ -1,3 +1,4 @@
+import {lang, tr} from './lang';
 import {parseNumber} from './number';
 
 const LEADER =
@@ -16,8 +17,11 @@ const toNumber = (written: string): number | null => {
 
 const spoken = (value: number): string => {
   const rounded = Math.round(value * 10_000) / 10_000;
-  const about = Math.abs(rounded - value) > 1e-9 ? 'aproximadamente ' : '';
-  return `Dá ${about}${String(rounded).replace('-', 'menos ').replace('.', ',')}.`;
+  const close = Math.abs(rounded - value) > 1e-9;
+  if (lang() === 'en') {
+    return `It is ${close ? 'about ' : ''}${String(rounded).replace('-', 'minus ')}.`;
+  }
+  return `Dá ${close ? 'aproximadamente ' : ''}${String(rounded).replace('-', 'menos ').replace('.', ',')}.`;
 };
 
 /** Answers "quanto é 10 + 10" at once; null for anything it is not sure of. */
@@ -35,10 +39,14 @@ export const calculate = (order: string): string | null => {
   }
   const parts = sum
     .replace(/ ?(?:%|por cento) d[eoa] /g, ' / 100 * ')
-    .replace(/ mais /g, ' + ')
-    .replace(/ menos /g, ' - ')
-    .replace(/ (?:vezes|multiplicado por) |(?<=\d) ?[x×] ?(?=\d)/g, ' * ')
-    .replace(/ (?:dividido por|dividido) | ?÷ ?/g, ' / ')
+    .replace(/ ?(?:percent|per cent) of /g, ' / 100 * ')
+    .replace(/ (?:mais|plus) /g, ' + ')
+    .replace(/ (?:menos|minus) /g, ' - ')
+    .replace(
+      / (?:vezes|multiplicado por|times|multiplied by) |(?<=\d) ?[x×] ?(?=\d)/g,
+      ' * ',
+    )
+    .replace(/ (?:dividido por|dividido|divided by|over) | ?÷ ?/g, ' / ')
     .split(/([+\-*/])/);
   if (parts.length < 3 || parts.length % 2 === 0) {
     return null;
@@ -66,7 +74,10 @@ export const calculate = (order: string): string | null => {
         break;
       default:
         if (value === 0) {
-          return 'Não dá para dividir por zero.';
+          return tr(
+            'Não dá para dividir por zero.',
+            'You cannot divide by zero.',
+          );
         }
         terms[last]! /= value;
     }

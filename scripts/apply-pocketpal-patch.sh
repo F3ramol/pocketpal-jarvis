@@ -161,7 +161,7 @@ s = p.read_text()
 if 'assistant_accessibility_description' not in s:
     s = s.replace('</resources>',
         '    <string name="assistant_accessibility_description">Permite ao Jarvis ler a tela e tocar, digitar e rolar quando você pede. Tudo é feito no próprio celular; senhas nunca são lidas.</string>\n</resources>', 1)
-s = re.sub(r'<string name="app_name">[\s\S]*?</string>', '<string name="app_name">PocketPal Jarvis</string>', s, count=1)
+s = re.sub(r'<string name="app_name">[\s\S]*?</string>', '<string name="app_name">OAIJP</string>', s, count=1)
 p.write_text(s)
 
 # Register only local/default engines plus Android control. Online search and
@@ -464,5 +464,6 @@ print('Integração aplicada: acessibilidade, bolha, ferramentas e configuraçõ
 PY
 
 python3 "$PATCH_ROOT/scripts/patch_v2.py" "$TARGET"
+python3 "$PATCH_ROOT/scripts/patch_v3.py" "$TARGET"
 
 echo "Patch aplicado em: $TARGET"

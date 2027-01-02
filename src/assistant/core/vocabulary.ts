@@ -1,3 +1,4 @@
+import {lang} from './lang';
 import {normalize, phonetic, similarity} from './text';
 
 /**
@@ -63,6 +64,9 @@ const listUpTo = (words: readonly string[], limit: number): string => {
 
 const EXAMPLE =
   'Eu uso WhatsApp, YouTube e Spotify. Jarvis, pesquisa isso no Firefox e depois toca uma música.';
+const EXAMPLE_EN =
+  'I use WhatsApp, YouTube and Spotify. Jarvis, search this in Firefox and then play a song.';
+const example = () => (lang() === 'en' ? EXAMPLE_EN : EXAMPLE);
 
 /**
  * Whisper goes on in the style of the prompt. Whole sentences make it write
@@ -72,13 +76,18 @@ export const buildWhisperPrompt = (
   custom: readonly string[],
   appLabels: readonly string[] = [],
 ): string => {
-  const known = new Set(normalize(EXAMPLE).split(' '));
+  const sample = example();
+  const known = new Set(normalize(sample).split(' '));
   const own = listUpTo(distinct(custom), CUSTOM_CHARS);
   const apps = listUpTo(
     distinct(appLabels).filter(label => !known.has(normalize(label))),
     APPS_CHARS,
   );
-  return [own && `${own}.`, apps && `Uso ${apps}.`, EXAMPLE]
+  return [
+    own && `${own}.`,
+    apps && (lang() === 'en' ? `I use ${apps}.` : `Uso ${apps}.`),
+    sample,
+  ]
     .filter(Boolean)
     .join(' ');
 };
@@ -114,7 +123,9 @@ const HALLUCINATIONS = [
 ];
 
 /** On noise it may also repeat what it was given. */
-const EXAMPLE_PARTS = EXAMPLE.split('.').map(normalize).filter(Boolean);
+const EXAMPLE_PARTS = [EXAMPLE, EXAMPLE_EN].flatMap(sample =>
+  sample.split('.').map(normalize).filter(Boolean),
+);
 
 export const isHallucination = (text: string): boolean => {
   const plain = normalize(text);
@@ -122,6 +133,7 @@ export const isHallucination = (text: string): boolean => {
     !plain ||
     HALLUCINATIONS.some(phrase => plain.startsWith(phrase)) ||
     plain === normalize(EXAMPLE) ||
+    plain === normalize(EXAMPLE_EN) ||
     EXAMPLE_PARTS.includes(plain)
   );
 };

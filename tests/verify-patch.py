@@ -26,6 +26,10 @@ actions = read('src/assistant/core/AndroidActions.ts')
 register = read('src/assistant/register.ts')
 script = read('scripts/apply-pocketpal-patch.sh')
 patch_v2 = read('scripts/patch_v2.py')
+patch_v3 = read('scripts/patch_v3.py')
+wiki_kt = read(KOTLIN + 'wiki/OfflineWiki.kt')
+setup_models = read('src/assistant/setup/models.ts')
+settings_dir = root / 'src/assistant/settings'
 workflow = read('.github/workflows/android-build.yml')
 additions = read('android/AndroidManifest.additions.xml')
 pals = read('src/screens/PalsScreen/PalsScreen.local.tsx')
@@ -79,6 +83,17 @@ checks = {
         'ENABLE_PALSHUB_INTEGRATION=false', 'ENABLE_AUTHENTICATION=false', 'ENABLE_OFFLINE_MODE=true')),
     'the Wikipedia reader is built in, with its own libc++ kept once': 'org.kiwix:libkiwix:' in patch_v2 and "pickFirsts.add('**/libc++_shared.so')" in patch_v2,
     'the Wikipedia is read only, even when locked': all(f'fun {n}(' in module for n in ('wikiSearch', 'wikiRead', 'wikiSuggest')) and 'unlocked(promise, "WIKI' not in module,
+    'v3 patch runs after v2': script.index('patch_v2.py') < script.index('patch_v3.py'),
+    'the app is called OAIJP everywhere the person reads it': "APP_NAME = 'OAIJP'" in patch_v3 and '<string name="app_name">OAIJP</string>' in script and "APP_NAME = 'OAIJP'" in read('src/assistant/core/lang.ts'),
+    'no Pals in the menu, the drawer or the chat': all(k in patch_v3 for k in ('drawer-item-pals', 'name=\\{ROUTES\\.PALS\\}', 'SHOW_PALS = false')),
+    'the first start is the guide, with reasons for each permission': 'return <SetupGuide />;' in patch_v3 and read('src/assistant/settings/useSetupSteps.ts').count('why: tr(') >= 6,
+    'settings have a simple and an advanced tab': "settingsTab === 'advanced'" in patch_v3 and "settingsTab === 'advanced'" in read('src/assistant/settings/AssistantSettingsCard.tsx'),
+    'one language switch and one offline switch': 'Language Selection' in patch_v3 and sum(f.read_text().count('jarvisSettings.setOffline') for f in settings_dir.glob('*.tsx')) == 1,
+    'About credits PocketPal and links its code': 'https://github.com/a-ghorbani/pocketpal-ai' in read('src/assistant/settings/AssistantSettingsCard.tsx'),
+    'the island and notification follow the language': 'Lang.load(this)' in overlay and 'fun setLanguage(' in module,
+    'online Wikipedia follows the language': '${lang()}.wikipedia.org' in read('src/assistant/search/web.ts'),
+    'the recommended files are the ones tested': all(str(n) in setup_models for n in (379217696, 2707513696)),
+    'a Wikipedia download is never opened half done': 'PART = ".part"' in wiki_kt and 'finishDownload(context)' in wiki_kt,
     'workflow type-checks and tests': 'yarn typecheck' in workflow and 'src/assistant' in workflow,
 }
 for name, ok in checks.items():

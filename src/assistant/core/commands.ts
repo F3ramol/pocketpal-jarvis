@@ -1,6 +1,7 @@
 import {calculate} from './calculator';
 import {parseNumber} from './number';
 import type {AndroidAction} from './protocol';
+import {lang} from './lang';
 import {findApp, normalize, type AppEntry} from './text';
 
 /**
@@ -194,11 +195,19 @@ const parseOpen = (spoken: string, apps: AppEntry[]): FastCommand | null => {
 const WEEKDAYS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado']; // prettier-ignore
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']; // prettier-ignore
 
+const WEEKDAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']; // prettier-ignore
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']; // prettier-ignore
+
 export const spokenDate = (now: Date): string =>
-  `${WEEKDAYS[now.getDay()]}, ${now.getDate()} de ${MONTHS[now.getMonth()]} de ${now.getFullYear()}`;
+  lang() === 'en'
+    ? `${WEEKDAYS_EN[now.getDay()]}, ${MONTHS_EN[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`
+    : `${WEEKDAYS[now.getDay()]}, ${now.getDate()} de ${MONTHS[now.getMonth()]} de ${now.getFullYear()}`;
 
 const spokenTime = (now: Date): string => {
   const hour = now.getHours();
+  if (lang() === 'en') {
+    return `It is ${hour}:${two(now.getMinutes())}.`;
+  }
   const minute = now.getMinutes();
   const hours = `${hour === 1 || hour === 0 ? 'É' : 'São'} ${hour} hora${hour <= 1 ? '' : 's'}`;
   return minute
@@ -211,13 +220,104 @@ export const cleanOrder = (text: string): string =>
   text
     .trim()
     .replace(/[.!?…]+$/g, '')
-    .replace(/^(?:(?:ei|oi|ok|okay|ol[áa]|hey)[\s,]+)?j[aá]rvis[\s,.!]*/i, '')
     .replace(
-      /^(?:por favor|você pode|voce pode|pode|consegue|quero que você|quero que voce)[\s,]+/i,
+      /^(?:(?:ei|oi|ok|okay|ol[áa]|hey|hi)[\s,]+)?j[aá]rvis[\s,.!]*/i,
       '',
     )
-    .replace(/[\s,]+(?:por favor|pra mim|para mim|a[íi])$/i, '')
+    .replace(
+      /^(?:por favor|você pode|voce pode|pode|consegue|quero que você|quero que voce|please|can you|could you|would you)[\s,]+/i,
+      '',
+    )
+    .replace(/[\s,]+(?:por favor|pra mim|para mim|a[íi]|please|for me)$/i, '')
     .trim();
+
+/** Said in either language, whichever is chosen. */
+const STOP =
+  /^(para|pare|parar|cancela|cancelar|deixa|deixa pra la|esquece|nada|tchau|obrigado|obrigada|so isso|stop|cancel|never mind|nevermind|nothing|bye|thanks|thank you|that s all|thats all)$/;
+const FORGET =
+  /^(?:(?:comeca|comece|inicia|inicie|abre|abra) (?:uma )?)?(?:nova conversa|conversa nova)$|^(?:esquece|esqueca|limpa|limpe) (?:a |essa |nossa |toda a )?conversa$|^(?:(?:start|begin|open) (?:a )?)?new (?:chat|conversation)$|^(?:forget|clear) (?:the |this |our )?(?:chat|conversation)$/;
+
+const SIMPLE_EN: Array<[RegExp, AndroidAction, string]> = [
+  [/^(go )?back$/, {acao: 'voltar'}, 'Done.'],
+  [/^(go )?(to )?(the )?home( screen)?$/, {acao: 'inicio'}, 'Done.'],
+  [/^scroll( the (screen|page))? down$/, {acao: 'rolar', direcao: 'baixo'}, 'Done.'],
+  [/^scroll( the (screen|page))? up$/, {acao: 'rolar', direcao: 'cima'}, 'Done.'],
+  [/^(turn on|switch on) (the )?(flashlight|torch)$|^(turn|switch) (the )?(flashlight|torch) on$/, {acao: 'sistema', comando: 'lanterna_ligar'}, 'Flashlight on.'],
+  [/^(turn off|switch off) (the )?(flashlight|torch)$|^(turn|switch) (the )?(flashlight|torch) off$/, {acao: 'sistema', comando: 'lanterna_desligar'}, 'Flashlight off.'],
+  [/^(turn up|raise) (the )?volume$|^volume up$/, {acao: 'sistema', comando: 'volume_aumentar'}, 'Turned up.'],
+  [/^(turn down|lower) (the )?volume$|^volume down$/, {acao: 'sistema', comando: 'volume_diminuir'}, 'Turned down.'],
+  [/^mute( the (sound|volume))?$/, {acao: 'sistema', comando: 'volume_mudo'}, 'Muted.'],
+  [/^pause( the (music|video))?$/, {acao: 'sistema', comando: 'midia_pausar'}, 'Paused.'],
+  [/^(next|skip)( (song|track))?$/, {acao: 'sistema', comando: 'midia_proxima'}, 'Next.'],
+  [/^previous( (song|track))?$/, {acao: 'sistema', comando: 'midia_anterior'}, 'Previous.'],
+  [/^(open|show)( (my|the))? notifications$/, {acao: 'sistema', comando: 'notificacoes'}, 'Done.'],
+  [/^lock( the)? (phone|screen)$/, {acao: 'sistema', comando: 'bloquear_tela'}, 'Locking.'],
+  [/^take a (screenshot|screen shot)$/, {acao: 'sistema', comando: 'captura_de_tela'}, 'Screenshot taken.'],
+]; // prettier-ignore
+
+/** English: the few orders that need no model; the rest goes to it. */
+const parseEnglish = (
+  spoken: string,
+  plain: string,
+  apps: AppEntry[],
+  now: Date,
+): FastCommand | null => {
+  if (
+    /^(?:(?:read|show|list) (?:me )?(?:my |your |the )?notes|what did you (?:note|keep))$/.test(
+      plain,
+    )
+  ) {
+    return {kind: 'notes'};
+  }
+  const kept = /^(?:note|remember|keep in mind)(?: that)?[\s,:]+(.+)$/i.exec(
+    spoken,
+  );
+  if (kept) {
+    return {kind: 'keep', text: kept[1]!};
+  }
+  if (
+    /^(what time is it|what s the time|whats the time|tell me the time)( now)?$/.test(
+      plain,
+    )
+  ) {
+    return {kind: 'say', text: spokenTime(now)};
+  }
+  if (
+    /^(what day is (it )?today|what s the date( today)?|whats the date( today)?|what is the date( today)?)$/.test(
+      plain,
+    )
+  ) {
+    return {kind: 'say', text: `Today is ${spokenDate(now)}.`};
+  }
+  for (const [pattern, action, done] of SIMPLE_EN) {
+    if (pattern.test(plain)) {
+      return {kind: 'act', action, done};
+    }
+  }
+  const open =
+    /^(?:open|launch|start)\s+(?:the\s+)?(?:app\s+|site\s+)?(.+)$/i.exec(
+      spoken,
+    );
+  if (!open) {
+    return null;
+  }
+  const target = open[1]!.replace(/\s+dot\s+/gi, '.').trim();
+  if (SITE.test(target)) {
+    return {
+      kind: 'act',
+      action: {acao: 'abrir_site', url: target},
+      done: `Opening ${target}.`,
+    };
+  }
+  const app = findApp(target, apps);
+  return app
+    ? {
+        kind: 'act',
+        action: {acao: 'abrir_app', app: app.packageName},
+        done: `Opening ${app.label}.`,
+      }
+    : null;
+};
 
 export const parseFastCommand = (
   text: string,
@@ -229,19 +329,14 @@ export const parseFastCommand = (
   if (!plain) {
     return null;
   }
-  if (
-    /^(para|pare|parar|cancela|cancelar|deixa|deixa pra la|esquece|nada|tchau|obrigado|obrigada|so isso)$/.test(
-      plain,
-    )
-  ) {
+  if (STOP.test(plain)) {
     return {kind: 'stop'};
   }
-  if (
-    /^(?:(?:comeca|comece|inicia|inicie|abre|abra) (?:uma )?)?(?:nova conversa|conversa nova)$|^(?:esquece|esqueca|limpa|limpe) (?:a |essa |nossa |toda a )?conversa$/.test(
-      plain,
-    )
-  ) {
+  if (FORGET.test(plain)) {
     return {kind: 'forget'};
+  }
+  if (lang() === 'en') {
+    return parseEnglish(spoken, plain, apps, now);
   }
   if (
     /^(?:(?:le|leia|ler|mostra|mostre|me diz|quais sao) (?:as |suas |minhas |as suas |as minhas )?(?:notas|anotacoes)(?: guardadas)?|o que (?:voce|vc) (?:anotou|guardou))$/.test(

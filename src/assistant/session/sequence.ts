@@ -1,4 +1,5 @@
 import type {ActionReport, Confirm} from '../core/AndroidActions';
+import {tr} from '../core/lang';
 import type {AndroidAction} from '../core/protocol';
 
 /** How long a sequence waits for an item of a page still loading. */
@@ -29,7 +30,12 @@ export const runSequence = async (
     }
     if (i > 0 && 'alvo' in action && /^\d+$/.test(action.alvo ?? '')) {
       // The numbers it saw belong to a screen that is gone.
-      messages.push('Parei aqui: escolha o número nesta tela.');
+      messages.push(
+        tr(
+          'Parei aqui: escolha o número nesta tela.',
+          'I stopped here: pick the number on this screen.',
+        ),
+      );
       last = {...last, ok: false};
       break;
     }
@@ -58,7 +64,9 @@ export const runSequence = async (
     messages.push(report.message);
     if (!report.ok) {
       if (i < actions.length - 1) {
-        messages.push('Não fiz os passos seguintes.');
+        messages.push(
+          tr('Não fiz os passos seguintes.', 'I did not do the next steps.'),
+        );
       }
       break;
     }

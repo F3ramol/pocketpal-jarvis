@@ -1,3 +1,4 @@
+import {tr} from '../core/lang';
 import {NativeEventEmitter, NativeModules, Platform} from 'react-native';
 
 import type {AppEntry} from '../core/text';
@@ -12,7 +13,12 @@ const listen = <T>(event: string, callback: (value: T) => void) =>
   };
 const unavailable = () =>
   Promise.reject(
-    new Error('O controle Android está disponível apenas no APK Android.'),
+    new Error(
+      tr(
+        'O controle Android está disponível apenas no APK Android.',
+        'Android control is only available in the Android APK.',
+      ),
+    ),
   );
 
 /** What the island shows. */
@@ -51,6 +57,16 @@ export interface WikiStatus {
   problem?: string;
   /** The Jarvis folder, where the file can always be read. */
   folder?: string;
+}
+
+export interface WikiDownload {
+  state: 'none' | 'running' | 'paused' | 'failed' | 'done';
+  /** Bytes so far and in all; total is -1 until the server says. */
+  done: number;
+  total: number;
+  /** Android's reason code, for paused and failed. */
+  reason: number;
+  name: string;
 }
 
 export interface WikiHit {
@@ -101,6 +117,10 @@ export const AssistantBridge = {
     Native?.setIsland(state, title, detail);
   },
   /** What was thought and done, shown when the island is opened below. */
+  /** The island, notification and wiki messages follow this language. */
+  setLanguage: (language: 'pt' | 'en'): void => {
+    Native?.setLanguage(language);
+  },
   setReasoning: (text: string): void => {
     Native?.setReasoning(text);
   },
@@ -149,6 +169,25 @@ export const AssistantBridge = {
   /** Opens the file picker; null when the person backed out. */
   wikiChoose: (): Promise<WikiStatus | null> =>
     Native ? Native.wikiChoose() : unavailable(),
+  /** Starts Android's downloader; the file lands in the app's folder. */
+  wikiDownload: (
+    url: string,
+    fileName: string,
+    wifiOnly: boolean,
+  ): Promise<boolean> =>
+    Native ? Native.wikiDownload(url, fileName, wifiOnly) : unavailable(),
+  wikiDownloadProgress: (): Promise<WikiDownload> =>
+    Native
+      ? Native.wikiDownloadProgress()
+      : Promise.resolve({
+          state: 'none',
+          done: 0,
+          total: 0,
+          reason: 0,
+          name: '',
+        }),
+  wikiDownloadCancel: (): Promise<boolean> =>
+    Native ? Native.wikiDownloadCancel() : unavailable(),
   /** Looks for a .zim in the Jarvis folder. */
   wikiUseFolder: (): Promise<WikiStatus> =>
     Native ? Native.wikiUseFolder() : unavailable(),

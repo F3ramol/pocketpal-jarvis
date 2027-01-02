@@ -1,5 +1,6 @@
 import {AssistantBridge, type ActionResult} from '../native/AssistantBridge';
 
+import {tr} from './lang';
 import type {AndroidAction, SystemCommand} from './protocol';
 import {APP_MATCH_THRESHOLD, rankApps, type AppEntry} from './text';
 
@@ -83,8 +84,11 @@ const fail = async (
   ...(withScreen ? {screen: await readScreen()} : {}),
 });
 
-const BLOCKED =
-  'Bloqueado: pagamentos, compras e senhas só a própria pessoa pode tocar. Avise-a.';
+const blocked = () =>
+  tr(
+    'Bloqueado: pagamentos, compras e senhas só a própria pessoa pode tocar. Avise-a.',
+    'Blocked: payments, purchases and passwords only the person may tap. Tell them.',
+  );
 
 /** Runs `attempt`, asking first when Android reports a sensitive button. */
 const guarded = async (
@@ -97,12 +101,17 @@ const guarded = async (
     return first;
   }
   const label = first.label || fallbackLabel;
-  const allowed = confirm ? await confirm(`Posso tocar em ${label}?`) : false;
+  const allowed = confirm
+    ? await confirm(tr(`Posso tocar em ${label}?`, `May I tap ${label}?`))
+    : false;
   return allowed ? attempt(true) : 'refused';
 };
 
-const REFUSED =
-  'Ação não autorizada: enviar, apagar e confirmar exigem um "sim" por voz. Não tente de novo; diga que deixou como estava.';
+const refused = () =>
+  tr(
+    'Ação não autorizada: enviar, apagar e confirmar exigem um "sim" por voz. Não tente de novo; diga que deixou como estava.',
+    'Action not allowed: sending, deleting and confirming need a spoken "yes". Do not try again; say you left it as it was.',
+  );
 
 const httpUrl = (url: string): string | null => {
   const full = /^https?:\/\//i.test(url) ? url : `https://${url}`;
@@ -130,19 +139,32 @@ export const runAndroidAction = async (
       if (!best || best.score < APP_MATCH_THRESHOLD) {
         const close = ranked.slice(0, 5).map(r => r.app.label);
         return fail(
-          `Não há app chamado "${action.app}". Parecidos: ${close.join(', ') || 'nenhum'}.`,
+          tr(
+            `Não há app chamado "${action.app}". Parecidos: ${close.join(', ') || 'nenhum'}.`,
+            `There is no app called "${action.app}". Similar: ${close.join(', ') || 'none'}.`,
+          ),
         );
       }
       const {packageName, label} = best.app;
       return (await AssistantBridge.launchApp(packageName))
         ? finish(`${label} aberto.`, packageName, APP_START_MS)
-        : fail(`O Android não abriu ${label}.`);
+        : fail(
+            tr(
+              `O Android não abriu ${label}.`,
+              `Android did not open ${label}.`,
+            ),
+          );
     }
     case 'abrir_site': {
       // Words instead of an address are something to look up.
       const address = httpUrl(action.url);
       if (!address && /^[a-z][\w+.-]*:/i.test(action.url)) {
-        return fail(`"${action.url}" não é um endereço da internet.`);
+        return fail(
+          tr(
+            `"${action.url}" não é um endereço da internet.`,
+            `"${action.url}" is not an internet address.`,
+          ),
+        );
       }
       const url =
         address ??
@@ -164,18 +186,29 @@ export const runAndroidAction = async (
             null,
             APP_START_MS,
           )
-        : fail(`Não consegui abrir "${action.url}".`);
+        : fail(
+            tr(
+              `Não consegui abrir "${action.url}".`,
+              `I could not open "${action.url}".`,
+            ),
+          );
     }
     case 'ler_pagina': {
       const page = await AssistantBridge.readPage();
       return page
-        ? {ok: true, message: 'Li a página.', page}
-        : fail('Não achei texto para ler nesta página.', true);
+        ? {ok: true, message: tr('Li a página.', 'I read the page.'), page}
+        : fail(
+            tr(
+              'Não achei texto para ler nesta página.',
+              'I found no text to read on this page.',
+            ),
+            true,
+          );
     }
     case 'ler_tela':
       return {
         ok: true,
-        message: 'Tela lida.',
+        message: tr('Tela lida.', 'Screen read.'),
         screen: await AssistantBridge.readScreen(),
       };
     case 'tocar':
@@ -190,25 +223,34 @@ export const runAndroidAction = async (
         action.alvo,
       );
       if (result === 'refused') {
-        return {...(await fail(REFUSED)), refused: true};
+        return {...(await fail(refused())), refused: true};
       }
       switch (result.status) {
         case 'ok':
           return finish(
-            `${action.acao === 'tocar' ? 'Toquei em' : 'Segurei'} "${result.label || action.alvo}".`,
+            `${action.acao === 'tocar' ? tr('Toquei em', 'Tapped') : tr('Segurei', 'Held')} "${result.label || action.alvo}".`,
           );
         case 'blocked':
-          return fail(BLOCKED);
+          return fail(blocked());
         case 'not_found':
           return {
             ...(await fail(
-              `Nada na tela corresponde a "${action.alvo}". Use o número de um item da lista ou role a tela.`,
+              tr(
+                `Nada na tela corresponde a "${action.alvo}". Use o número de um item da lista ou role a tela.`,
+                `Nothing on the screen matches "${action.alvo}". Use the number of an item in the list or scroll.`,
+              ),
               true,
             )),
             missing: true,
           };
         default:
-          return fail(`O Android recusou o toque em "${action.alvo}".`, true);
+          return fail(
+            tr(
+              `O Android recusou o toque em "${action.alvo}".`,
+              `Android refused the tap on "${action.alvo}".`,
+            ),
+            true,
+          );
       }
     }
     case 'digitar': {
@@ -218,15 +260,29 @@ export const runAndroidAction = async (
       );
       switch (result.status) {
         case 'ok':
-          return finish(`Digitei "${action.texto}". Nada foi enviado ainda.`);
+          return finish(
+            tr(
+              `Digitei "${action.texto}". Nada foi enviado ainda.`,
+              `Typed "${action.texto}". Nothing was sent yet.`,
+            ),
+          );
         case 'blocked':
-          return fail(BLOCKED);
+          return fail(blocked());
         case 'failed':
-          return fail('O campo não aceitou o texto.', true);
+          return fail(
+            tr(
+              'O campo não aceitou o texto.',
+              'The field did not take the text.',
+            ),
+            true,
+          );
         default:
           return {
             ...(await fail(
-              'Não achei um campo de texto. Toque primeiro no campo ou no ícone de busca.',
+              tr(
+                'Não achei um campo de texto. Toque primeiro no campo ou no ícone de busca.',
+                'I found no text field. Tap the field or the search icon first.',
+              ),
               true,
             )),
             missing: true,
@@ -237,15 +293,18 @@ export const runAndroidAction = async (
       const result = await guarded(
         confirmed => AssistantBridge.pressEnter(confirmed),
         confirm,
-        'Enter, para enviar',
+        tr('Enter, para enviar', 'Enter, to send'),
       );
       if (result === 'refused') {
-        return {...(await fail(REFUSED)), refused: true};
+        return {...(await fail(refused())), refused: true};
       }
       return result.status === 'ok'
-        ? finish('Enter pressionado.')
+        ? finish(tr('Enter pressionado.', 'Enter pressed.'))
         : fail(
-            'Este campo não aceita Enter. Toque no botão da tela que faz a busca ou o envio.',
+            tr(
+              'Este campo não aceita Enter. Toque no botão da tela que faz a busca ou o envio.',
+              'This field does not take Enter. Tap the button on the screen that searches or sends.',
+            ),
             true,
           );
     }
@@ -254,16 +313,21 @@ export const runAndroidAction = async (
         action.direcao === 'cima' ? 'backward' : 'forward',
       );
       return result.status === 'ok'
-        ? finish('Rolei a tela.')
-        : fail('Não dá para rolar mais nessa direção.');
+        ? finish(tr('Rolei a tela.', 'Scrolled.'))
+        : fail(
+            tr(
+              'Não dá para rolar mais nessa direção.',
+              'It cannot scroll further that way.',
+            ),
+          );
     }
     case 'passar': {
       const result = await AssistantBridge.swipe(
         action.direcao === 'anterior' ? 'previous' : 'next',
       );
       return result.status === 'ok'
-        ? finish('Passei para o lado.')
-        : fail('O Android não aceitou.');
+        ? finish(tr('Passei para o lado.', 'Swiped.'))
+        : fail(tr('O Android não aceitou.', 'Android did not accept it.'));
     }
     case 'voltar':
     case 'inicio': {
@@ -271,8 +335,12 @@ export const runAndroidAction = async (
         action.acao === 'voltar' ? 'back' : 'home',
       );
       return result.status === 'ok'
-        ? finish(action.acao === 'voltar' ? 'Voltei.' : 'Fui para o início.')
-        : fail('O Android não aceitou.');
+        ? finish(
+            action.acao === 'voltar'
+              ? tr('Voltei.', 'Went back.')
+              : tr('Fui para o início.', 'Went home.'),
+          )
+        : fail(tr('O Android não aceitou.', 'Android did not accept it.'));
     }
     case 'sistema': {
       const global = GLOBAL[action.comando];
@@ -284,7 +352,12 @@ export const runAndroidAction = async (
           );
       return result.status === 'ok'
         ? {ok: true, message: 'Feito.'}
-        : fail('Este celular não aceitou o comando.');
+        : fail(
+            tr(
+              'Este celular não aceitou o comando.',
+              'This phone did not take the command.',
+            ),
+          );
     }
   }
 };

@@ -1,5 +1,6 @@
 package com.pocketpal.assistant.overlay
 
+import com.pocketpal.assistant.i18n.Lang
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
@@ -32,7 +33,7 @@ class IslandView(
     /** A thin line under the island: touched, the reasoning opens below it. */
     private val handle = label(11.5f, Color.rgb(120, 120, 120), 1).apply {
         gravity = Gravity.CENTER
-        contentDescription = "Mostrar o raciocínio"
+        contentDescription = Lang.tr("Mostrar o raciocínio", "Show the reasoning")
         setPadding(0, dp(6f).toInt(), 0, dp(2f).toInt())
         setOnClickListener { expanded = !expanded }
     }
@@ -54,20 +55,27 @@ class IslandView(
         set(value) {
             field = value && reasoning.isNotBlank()
             thoughtBox.visibility = if (field) View.VISIBLE else View.GONE
-            handle.text = if (field) "ocultar raciocínio  ⌃" else "ver raciocínio  ⌄"
+            handle.text = if (field) Lang.tr("ocultar raciocínio  ⌃", "hide reasoning  ⌃") else Lang.tr("ver raciocínio  ⌄", "see reasoning  ⌄")
             if (field) showThought()
         }
-    private val shell = GradientDrawable().apply {
+    /** A lit glass top fading to black, with a faint rim: it reads as raised. */
+    private val shell = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.argb(250, 38, 38, 42), Color.argb(250, 10, 10, 12), Color.argb(252, 0, 0, 0)),
+    ).apply {
         cornerRadius = dp(26f)
-        setColor(Color.argb(248, 0, 0, 0))
-        setStroke(dp(1f).toInt(), Color.argb(46, 255, 255, 255))
+        setStroke(dp(1f).toInt(), Color.argb(64, 255, 255, 255))
     }
 
     init {
         orientation = VERTICAL
         background = shell
         setPadding(dp(8f).toInt(), dp(7f).toInt(), dp(6f).toInt(), dp(7f).toInt())
-        elevation = dp(8f)
+        elevation = dp(14f)
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            outlineAmbientShadowColor = Color.BLACK
+            outlineSpotShadowColor = Color.BLACK
+        }
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
 
         val orbSize = dp(38f).toInt()
@@ -95,8 +103,8 @@ class IslandView(
         })
         buttons.apply {
             gravity = Gravity.CENTER
-            addView(choice("Não", filled = false) { onButton("no") })
-            addView(choice("Sim", filled = true) { onButton("yes") })
+            addView(choice(Lang.tr("Não", "No"), filled = false) { onButton("no") })
+            addView(choice(Lang.tr("Sim", "Yes"), filled = true) { onButton("yes") })
         }
         addView(buttons)
         addView(thoughtBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -109,7 +117,7 @@ class IslandView(
         reasoning = text
         handle.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
         if (text.isBlank()) expanded = false
-        else if (!expanded) handle.text = "ver raciocínio  ⌄"
+        else if (!expanded) handle.text = Lang.tr("ver raciocínio  ⌄", "see reasoning  ⌄")
         else showThought()
     }
 
@@ -162,7 +170,9 @@ class IslandView(
             background = GradientDrawable().apply {
                 cornerRadius = dp(20f)
                 if (filled) {
-                    setColor(Color.WHITE)
+                    // Lit from above, like a pressed-out key.
+                    colors = intArrayOf(Color.WHITE, Color.rgb(205, 205, 205))
+                    orientation = GradientDrawable.Orientation.TOP_BOTTOM
                 } else {
                     setColor(Color.TRANSPARENT)
                     setStroke(dp(1f).toInt(), Color.argb(90, 255, 255, 255))

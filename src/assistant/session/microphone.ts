@@ -9,6 +9,7 @@ import {
 } from '../../services/asr/constants';
 import {inputLevel, int16PcmToFloat32} from '../../services/asr/energyVad';
 import {SpeechEndpoint} from '../core/endpoint';
+import {tr} from '../core/lang';
 
 /** The recorder's thread frees it after a stop; an earlier restart loses it. */
 const SETTLE_MS = 150;
@@ -76,7 +77,15 @@ export const listen = ({
         onAbort = () => resolve(null);
         signal.addEventListener('abort', onAbort);
         noAudio = setTimeout(
-          () => reject(new Error('O microfone não enviou áudio.')),
+          () =>
+            reject(
+              new Error(
+                tr(
+                  'O microfone não enviou áudio.',
+                  'The microphone sent no audio.',
+                ),
+              ),
+            ),
           NO_AUDIO_MS,
         );
         giveUp = setTimeout(() => {

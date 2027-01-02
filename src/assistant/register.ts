@@ -6,6 +6,7 @@ import {AssistantBridge} from './native/AssistantBridge';
 import {jarvisSession} from './session/JarvisSession';
 import {applyKeepLoaded, prepareStores, warmUp} from './session/models';
 import {jarvisSettings} from './settings/jarvisSettings';
+import {syncLanguage} from './settings/language';
 
 /** Must match AssistantJsTasks.kt. */
 const SESSION_TASK = 'JarvisSession';
@@ -22,6 +23,10 @@ export const registerJarvis = (): void => {
   }
   let bubbleRunning = false;
   const sync = () => applyKeepLoaded(bubbleRunning);
+  // The island and the notification speak the language picked in the app.
+  jarvisSettings.ready
+    .then(syncLanguage)
+    .catch(error => console.warn('[jarvis] language not synced:', error));
 
   // A session that starts from a cold process must keep its models even
   // before the settings are read, so the bubble state is asked for first.

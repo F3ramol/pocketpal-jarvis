@@ -1,6 +1,7 @@
+import {tr} from './lang';
 import {normalize} from './text';
 
-const MORE = '(há mais itens)';
+const more = () => tr('(há mais itens)', '(there are more items)');
 
 /** What a line says, without the number and the kind Android gave it. */
 export const itemLabel = (line: string): string =>
@@ -51,6 +52,6 @@ export const compactScreen = (
   return [
     app.slice(0, limit),
     ...kept.map(line => line.text),
-    ...(kept.length < lines.length ? [MORE] : []),
+    ...(kept.length < lines.length ? [more()] : []),
   ].join('\n');
 };

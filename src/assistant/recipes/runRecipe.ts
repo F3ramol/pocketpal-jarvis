@@ -1,3 +1,4 @@
+import {tr} from '../core/lang';
 import {
   getApps,
   runAndroidAction,
@@ -125,7 +126,13 @@ export const runRecipe = async (
       allowed = await confirm(fill(step.perguntar, vars));
       return allowed
         ? null
-        : {kind: 'stopped', text: 'Tudo bem, deixei como estava.'};
+        : {
+            kind: 'stopped',
+            text: tr(
+              'Tudo bem, deixei como estava.',
+              'All right, I left it as it was.',
+            ),
+          };
     }
     if ('abrir' in step) {
       onStep('Abrindo');
@@ -133,18 +140,30 @@ export const runRecipe = async (
       if (step.pacotes && !app) {
         return {
           kind: 'stopped',
-          text: 'O aplicativo para isso não está instalado.',
+          text: tr(
+            'O aplicativo para isso não está instalado.',
+            'The app for that is not installed.',
+          ),
         };
       }
       const url = fill(step.abrir, vars, encodeURIComponent);
       if (!(await AssistantBridge.openUrlIn(url, app))) {
-        return failed('o Android não abriu o endereço.');
+        return failed(
+          tr(
+            'o Android não abriu o endereço.',
+            'Android did not open the address.',
+          ),
+        );
       }
       const ready = await AssistantBridge.waitForScreen(app, OPEN_MS).catch(
         // Without accessibility the page still opens.
         () => null,
       );
-      return ready === false ? failed('o app não abriu a tempo.') : null;
+      return ready === false
+        ? failed(
+            tr('o app não abriu a tempo.', 'the app did not open in time.'),
+          )
+        : null;
     }
     if ('musica' in step) {
       onStep('Tocando');
@@ -152,12 +171,20 @@ export const runRecipe = async (
       if (!app) {
         return {
           kind: 'stopped',
-          text: 'Não achei um aplicativo de música que eu saiba usar.',
+          text: tr(
+            'Não achei um aplicativo de música que eu saiba usar.',
+            'I found no music app I know how to use.',
+          ),
         };
       }
       return (await AssistantBridge.playMusic(fill(step.musica, vars), app))
         ? null
-        : failed('o app de música não aceitou o pedido.');
+        : failed(
+            tr(
+              'o app de música não aceitou o pedido.',
+              'the music app did not take the request.',
+            ),
+          );
     }
     if ('campo_com' in step || 'campo_sem' in step) {
       const holds = 'campo_com' in step;
@@ -170,15 +197,25 @@ export const runRecipe = async (
         return null;
       }
       return holds
-        ? failed('o texto não apareceu no campo.')
+        ? failed(
+            tr(
+              'o texto não apareceu no campo.',
+              'the text did not show up in the field.',
+            ),
+          )
         : {
             kind: 'stopped',
-            text: 'Toquei em enviar, mas não consegui confirmar. Dê uma olhada na tela.',
+            text: tr(
+              'Toquei em enviar, mas não consegui confirmar. Dê uma olhada na tela.',
+              'I tapped send, but could not confirm it. Take a look at the screen.',
+            ),
           };
     }
     if ('enviar' in step) {
       if (!allowed) {
-        return failed('faltou a sua autorização.');
+        return failed(
+          tr('faltou a sua autorização.', 'your permission was missing.'),
+        );
       }
       onStep('Enviando');
       let status = 'not_found';
@@ -186,7 +223,14 @@ export const runRecipe = async (
         ({status} = await AssistantBridge.tap(fill(step.enviar, vars), true));
         return status !== 'not_found';
       }, signal);
-      return status === 'ok' ? null : failed('não achei o botão de enviar.');
+      return status === 'ok'
+        ? null
+        : failed(
+            tr(
+              'não achei o botão de enviar.',
+              'I did not find the send button.',
+            ),
+          );
     }
     const action = toAction(
       Object.fromEntries(
@@ -194,7 +238,7 @@ export const runRecipe = async (
       ),
     );
     if (!action) {
-      return failed('passo inválido.');
+      return failed(tr('passo inválido.', 'invalid step.'));
     }
     const report = await runAndroidAction(action, confirm);
     return report.ok ? null : {kind: 'failed', report};
