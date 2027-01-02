@@ -79,6 +79,7 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
         it.putInt("articles", articles)
         it.putBoolean("fullText", fullText)
         if (problem != null) it.putString("problem", problem)
+        it.putString("folder", folder)
     }
 
     private fun List<OfflineWiki.Hit>.toArray() = Arguments.createArray().also { array ->
@@ -256,6 +257,9 @@ class AssistantBridgeModule(private val ctx: ReactApplicationContext) : ReactCon
             promise.reject("WIKI", "Este celular não abriu a escolha de arquivos.", e)
         }
     }
+
+    @ReactMethod
+    fun wikiUseFolder(promise: Promise) = wiki(promise) { OfflineWiki.useFolder(ctx).toMap() }
 
     @ReactMethod
     fun wikiForget(promise: Promise) = wiki(promise) {

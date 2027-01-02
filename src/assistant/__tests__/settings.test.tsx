@@ -30,6 +30,13 @@ jest.mock('../native/AssistantBridge', () => ({
       articles: 0,
       fullText: false,
     })),
+    wikiUseFolder: jest.fn(async () => ({
+      ready: true,
+      name: 'wikipedia_pt_all_nopic_2026-05.zim',
+      articles: 1_100_000,
+      fullText: true,
+      folder: 'Android/media/com.pocketpalai.jarvis',
+    })),
     getStatus: jest.fn(),
     startFloatingButton: jest.fn(async () => {}),
     stopFloatingButton: jest.fn(async () => {}),
@@ -133,6 +140,29 @@ describe('Jarvis settings', () => {
     const screen = render(<AssistantSettingsCard />);
     await screen.findByText(/Não consegui ver as permissões/);
     expect(screen.queryByText('Recomendado')).toBeNull();
+  });
+
+  it('says where to put the Wikipedia and finds it there', async () => {
+    jest.mocked(AssistantBridge.wikiStatus).mockResolvedValueOnce({
+      ready: false,
+      name: 'wikipedia.zim',
+      articles: 0,
+      fullText: false,
+      problem:
+        'O Android não deixa o Jarvis abrir arquivos fora da pasta dele.',
+      folder: 'Android/media/com.pocketpalai.jarvis',
+    });
+    const screen = render(<AssistantSettingsCard />);
+    fireEvent.press(await screen.findByText('Wikipédia no celular'));
+    expect(
+      (await screen.findAllByText(/fora da pasta dele/)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/Android\/media\/com\.pocketpalai\.jarvis/),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText('Procurar na pasta do Jarvis'));
+    await screen.findByText('Pronto. O Jarvis já pode pesquisar nela.');
+    expect(AssistantBridge.wikiUseFolder).toHaveBeenCalled();
   });
 
   it('lists each voice once and plays the one picked', async () => {

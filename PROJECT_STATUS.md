@@ -1,5 +1,9 @@
 # Estado do projeto
 
+## v9.4: a Wikipédia na pasta do Jarvis
+
+Corrige o "permission denied" ao abrir um `.zim` escolhido no Download. Verificado por testes automáticos: o cartão mostra a pasta e acha o arquivo nela. O Kotlin compila. Ainda não verificado num celular: abrir o arquivo pela pasta `Android/media/com.pocketpalai.jarvis`.
+
 ## v9.3: Wikipédia no celular e raciocínio à vista
 
 Verificado por testes automáticos: a busca na Wikipédia com ferramentas de imitação (juntar as buscas, achar o artigo certo, resumo, falha de busca), o uso pelo laço, o raciocínio mostrado, as chamadas escritas como texto em vários formatos que não são faladas e a voz que não fica para trás. A limpeza do HTML dos artigos foi testada no Kotlin. O Kotlin compila contra a biblioteca real da Kiwix (2.7.0). Ainda não verificado num celular: abrir um `.zim` de 30 GB escolhido pelo seletor do Android, a velocidade da busca nele e o painel de raciocínio na ilha.

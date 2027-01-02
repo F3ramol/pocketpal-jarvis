@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.io.File
 import org.kiwix.libkiwix.JNIKiwix
 import org.kiwix.libzim.Archive
 import org.kiwix.libzim.Query
@@ -12,13 +13,22 @@ import org.kiwix.libzim.SuggestionSearcher
 
 /**
  * A Wikipedia the person downloaded as one .zim file (Kiwix), read on the
- * phone: no internet, nothing leaves it. The file stays where the person put
- * it; only the right to read it is kept.
+ * phone: no internet, nothing leaves it.
+ *
+ * The Kiwix reader opens the file again by its path, even when handed an open
+ * file, and Android lets an app open by path only what is in its own folders
+ * (scoped storage). So the file goes in the Jarvis folder,
+ * Android/media/<package>: any .zim there is found on its own. A file chosen
+ * elsewhere is tried too, and when Android refuses, the person is told where to
+ * move it.
  */
 object OfflineWiki {
     private const val TAG = "JarvisWiki"
     private const val PREFS = "jarvis_wiki"
+    /** A content:// link the person chose, or the path of a file in the folder. */
     private const val KEY_URI = "uri"
+    /** Set by "stop using": then the folder is not looked into on its own. */
+    private const val KEY_OFF = "off"
     /** Longer articles are cut; the best parts are chosen in JavaScript. */
     private const val MAX_ARTICLE_CHARS = 60_000
 
@@ -30,6 +40,8 @@ object OfflineWiki {
         val articles: Int,
         val fullText: Boolean,
         val problem: String?,
+        /** Where to put the file, as the person sees it in a file manager. */
+        val folder: String,
     )
 
     private var libraries: JNIKiwix? = null
@@ -40,43 +52,77 @@ object OfflineWiki {
     private var openedUri: String? = null
     private var problem: String? = null
 
-    fun chosen(context: Context): String? =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_URI, null)
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun chosen(context: Context): String? = prefs(context).getString(KEY_URI, null)
+
+    /** The Jarvis folder, made if missing; the app may always read in it. */
+    private fun folder(context: Context): File? =
+        @Suppress("DEPRECATION")
+        context.externalMediaDirs.firstOrNull { it != null }?.also { it.mkdirs() }
+
+    private fun folderName(context: Context) = "Android/media/${context.packageName}"
+
+    /** The biggest .zim in the Jarvis folder: the whole Wikipedia beats a piece of it. */
+    private fun inFolder(context: Context): File? =
+        folder(context)?.listFiles { f -> f.isFile && f.name.endsWith(".zim", ignoreCase = true) }
+            ?.maxByOrNull { it.length() }
 
     /** Keeps the right to read the file after a restart, and opens it. */
     @Synchronized
     fun choose(context: Context, uri: Uri): Status {
-        context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_URI, uri.toString()).apply()
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Sem permissão duradoura", e)
+        }
+        release(context)
+        prefs(context).edit().putString(KEY_URI, uri.toString()).putBoolean(KEY_OFF, false).apply()
         close()
         open(context)
         return status(context)
     }
 
+    /** Looks for a .zim in the Jarvis folder again, after "stop using". */
+    @Synchronized
+    fun useFolder(context: Context): Status {
+        release(context)
+        prefs(context).edit().remove(KEY_URI).putBoolean(KEY_OFF, false).apply()
+        close()
+        return status(context)
+    }
+
     @Synchronized
     fun forget(context: Context) {
-        val old = chosen(context)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_URI).apply()
-        if (old != null) {
-            try {
-                context.contentResolver.releasePersistableUriPermission(
-                    Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {
-                // Already gone.
-            }
-        }
+        release(context)
+        prefs(context).edit().remove(KEY_URI).putBoolean(KEY_OFF, true).apply()
         close()
         problem = null
     }
 
+    private fun release(context: Context) {
+        val old = chosen(context)?.takeIf { it.startsWith("content:") } ?: return
+        try {
+            context.contentResolver.releasePersistableUriPermission(
+                Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+            // Already gone.
+        }
+    }
+
     @Synchronized
     fun status(context: Context): Status {
-        val uri = chosen(context) ?: return Status(false, "", 0, false, null)
+        val where = folderName(context)
         val zim = open(context)
-        val name = Uri.parse(uri).lastPathSegment?.substringAfterLast('/') ?: "arquivo .zim"
-        return if (zim == null) Status(false, name, 0, false, problem)
-        else Status(true, name, zim.articleCount, zim.hasFulltextIndex(), null)
+        val source = chosen(context)
+        val name = when {
+            source == null -> ""
+            source.startsWith("content:") -> Uri.parse(source).lastPathSegment?.substringAfterLast('/') ?: "arquivo .zim"
+            else -> File(source).name
+        }
+        return if (zim == null) Status(false, name, 0, false, problem, where)
+        else Status(true, name, zim.articleCount, zim.hasFulltextIndex(), null, where)
     }
 
     /** The articles whose text has these words, the best first. */
@@ -135,27 +181,65 @@ object OfflineWiki {
     private fun open(context: Context): Archive? {
         archive?.let { if (openedUri == chosen(context)) return it }
         close()
-        val uri = chosen(context) ?: return null
-        return try {
+        try {
             libraries ?: JNIKiwix(context.applicationContext).also { libraries = it }
-            val descriptor = context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")
-                ?: throw IllegalStateException("O Android não abriu o arquivo.")
-            file = descriptor
-            Archive(descriptor.fileDescriptor).also {
-                archive = it
-                openedUri = uri
-                problem = null
-            }
         } catch (e: Throwable) {
-            Log.w(TAG, "Wikipédia não abriu", e)
-            problem = when (e) {
-                is SecurityException -> "O Android não deixa mais ler o arquivo. Escolha de novo nas configurações."
-                is UnsatisfiedLinkError -> "O leitor de Wikipédia não carregou neste celular."
-                else -> "O arquivo não abriu: ${e.message ?: e.javaClass.simpleName}. Confira se é um .zim inteiro."
-            }
-            close()
-            null
+            Log.w(TAG, "Leitor não carregou", e)
+            problem = "O leitor de Wikipédia não carregou neste celular."
+            return null
         }
+        val source = chosen(context)
+        // What the person chose, first; failing that, what is in the folder.
+        if (source != null && source.startsWith("content:")) {
+            openLink(context, source)?.let { return it }
+        } else if (source != null && File(source).isFile) {
+            openPath(context, File(source))?.let { return it }
+        }
+        val refused = problem
+        if (prefs(context).getBoolean(KEY_OFF, false)) return null
+        val found = inFolder(context)
+        if (found == null) {
+            problem = refused?.let {
+                "O Android não deixa o Jarvis abrir arquivos fora da pasta dele. " +
+                    "Com um gerenciador de arquivos (como o ZArchiver), mova o .zim para a pasta " +
+                    "${folderName(context)} e volte aqui."
+            } ?: source?.let { "O arquivo escolhido sumiu. Coloque o .zim na pasta ${folderName(context)}." }
+            return null
+        }
+        return openPath(context, found)?.also {
+            prefs(context).edit().putString(KEY_URI, found.absolutePath).apply()
+            openedUri = found.absolutePath
+        }
+    }
+
+    private fun openLink(context: Context, uri: String): Archive? = try {
+        val descriptor = context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")
+            ?: throw IllegalStateException("O Android não abriu o arquivo.")
+        file = descriptor
+        Archive(descriptor.fileDescriptor).also {
+            archive = it
+            openedUri = uri
+            problem = null
+        }
+    } catch (e: Throwable) {
+        Log.w(TAG, "Wikipédia escolhida não abriu", e)
+        close()
+        problem = if (e is SecurityException) "O Android não deixa mais ler o arquivo." else "recusado"
+        null
+    }
+
+    private fun openPath(context: Context, zim: File): Archive? = try {
+        Archive(zim.absolutePath).also {
+            archive = it
+            openedUri = chosen(context)
+            problem = null
+        }
+    } catch (e: Throwable) {
+        Log.w(TAG, "Wikipédia da pasta não abriu", e)
+        close()
+        problem = "O arquivo ${zim.name} não abriu: ${e.message ?: e.javaClass.simpleName}. " +
+            "Confira se ele terminou de baixar (não pode começar com .pending)."
+        null
     }
 
     private fun close() {

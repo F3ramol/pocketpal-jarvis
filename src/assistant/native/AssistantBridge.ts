@@ -49,6 +49,8 @@ export interface WikiStatus {
   /** Whether the file can be searched by the words inside the articles. */
   fullText: boolean;
   problem?: string;
+  /** The Jarvis folder, where the file can always be read. */
+  folder?: string;
 }
 
 export interface WikiHit {
@@ -147,6 +149,9 @@ export const AssistantBridge = {
   /** Opens the file picker; null when the person backed out. */
   wikiChoose: (): Promise<WikiStatus | null> =>
     Native ? Native.wikiChoose() : unavailable(),
+  /** Looks for a .zim in the Jarvis folder. */
+  wikiUseFolder: (): Promise<WikiStatus> =>
+    Native ? Native.wikiUseFolder() : unavailable(),
   wikiForget: (): Promise<boolean> =>
     Native ? Native.wikiForget() : unavailable(),
   /** Articles with these words inside, the best first. */

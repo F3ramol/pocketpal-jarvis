@@ -58,7 +58,7 @@ Respostas que começam com `{` ficam temporariamente em buffer. Se não forem um
 - modo de voz do app: mesmo reconhecimento do botão, e a voz começa antes;
 - `whisper.rn`: passa a respeitar `audioCtx`, que declarava mas ignorava;
 - `completionEngines.ts`: devolve as probabilidades que o `llama.rn` calcula e o PocketPal descartava;
-- Gradle: versão `-jarvis.15`, só arm64, a biblioteca `org.kiwix:libkiwix:2.7.0` (leitor de `.zim`, GPLv3) e `pickFirsts` para o `libc++_shared.so` que ela também traz.
+- Gradle: versão `-jarvis.16`, só arm64, a biblioteca `org.kiwix:libkiwix:2.7.0` (leitor de `.zim`, GPLv3) e `pickFirsts` para o `libc++_shared.so` que ela também traz.
 
 Cada troca exige encontrar o trecho esperado; se o PocketPal mudar, o script para e mostra qual foi.
 

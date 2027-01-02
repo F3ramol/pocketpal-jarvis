@@ -33,7 +33,7 @@ Qualquer pessoa com o celular na mão pode tocar na bolinha. Por isso, bloqueado
 - Senhas não são lidas. Números em textos que falam de código de verificação são escondidos do modelo.
 - No modo offline o Jarvis não pesquisa, não abre sites, não baixa tarefas e não usa voz nem modelo que dependa de internet. Apps que você mandar abrir usam a internet deles.
 - Fora dele, as palavras da busca vão para o You.com ou a Wikipédia, e os sites achados podem ser abertos em segundo plano, sem login. O modelo escreve essas palavras a partir do seu pedido.
-- A Wikipédia no celular (arquivo `.zim`) é lida só no aparelho: nada sai dele. O Jarvis só lê o arquivo que você escolheu, com permissão de leitura.
+- A Wikipédia no celular (arquivo `.zim`) é lida só no aparelho: nada sai dele. O Jarvis só lê o arquivo que você escolheu ou o que está na pasta dele (`Android/media/com.pocketpalai.jarvis`), sem pedir acesso a outros arquivos.
 - O leitor de `.zim` é a `libkiwix`, sob GPLv3: quem distribuir o APK precisa seguir a GPL.
 - Fora a pesquisa, com um modelo local, áudio, tela e resposta ficam no celular. Se você escolher um modelo remoto, o texto da fala e das telas vai para ele. Uma voz do Android que exija internet também envia o texto falado.
 - O microfone abre no toque e fecha no fim da fala. Não há palavra de ativação nem escuta permanente.

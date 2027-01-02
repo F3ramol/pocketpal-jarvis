@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION_SUFFIX = '-jarvis.15'
+VERSION_SUFFIX = '-jarvis.16'
 KIWIX = 'org.kiwix:libkiwix:2.7.0'
 PICK_FIRST = "pickFirsts.add('**/libc++_shared.so')"
 WHISPER_FILE = 'cpp/jsi/RNWhisperJSI.cpp'
